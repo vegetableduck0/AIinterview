@@ -1,0 +1,82 @@
+# 岗位配置定义
+positions:
+  java_backend:
+    name: "Java后端开发工程师"
+    description: "负责服务器端业务逻辑开发、数据库设计、API接口开发"
+    tech_stack:
+      - "Java"
+      - "Spring Boot"
+      - "MySQL"
+      - "Redis"
+      - "MyBatis"
+      - "Microservices"
+    ability_dimensions:
+      - name: "技术基础"
+        weight: 0.25
+        description: "Java语言基础、集合框架、多线程、JVM等"
+      - name: "框架应用"
+        weight: 0.25
+        description: "Spring生态、ORM框架、缓存技术等"
+      - name: "系统设计"
+        weight: 0.20
+        description: "数据库设计、API设计、架构理解"
+      - name: "项目经验"
+        weight: 0.15
+        description: "实际项目经历、问题解决能力"
+      - name: "沟通表达"
+        weight: 0.15
+        description: "逻辑表达、技术沟通能力"
+    
+  web_frontend:
+    name: "Web前端开发工程师"
+    description: "负责用户界面开发、交互实现、性能优化"
+    tech_stack:
+      - "JavaScript"
+      - "TypeScript"
+      - "React/Vue"
+      - "HTML5/CSS3"
+      - "Webpack/Vite"
+      - "Node.js"
+    ability_dimensions:
+      - name: "前端基础"
+        weight: 0.25
+        description: "HTML/CSS/JS基础、DOM操作、浏览器原理"
+      - name: "框架应用"
+        weight: 0.25
+        description: "React/Vue框架、状态管理、组件化"
+      - name: "工程能力"
+        weight: 0.20
+        description: "构建工具、性能优化、工程化实践"
+      - name: "项目经验"
+        weight: 0.15
+        description: "实际项目经历、组件设计能力"
+      - name: "沟通表达"
+        weight: 0.15
+        description: "逻辑表达、产品理解能力"
+
+# 题型定义
+question_types:
+  tech_knowledge:
+    name: "技术知识"
+    description: "考察基础技术概念和原理"
+  project_deep_dive:
+    name: "项目深挖"
+    description: "深入询问项目经历细节"
+  scenario:
+    name: "场景题"
+    description: "给定场景要求设计方案"
+  behavior:
+    name: "行为题"
+    description: "考察软技能和职业素养"
+
+# 难度等级
+difficulty_levels:
+  - level: 1
+    name: "初级"
+    description: "基础概念理解"
+  - level: 2
+    name: "中级"
+    description: "实际应用能力"
+  - level: 3
+    name: "高级"
+    description: "深入原理和优化"
