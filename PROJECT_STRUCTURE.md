@@ -243,7 +243,7 @@ python -c "from data_engineering.data_initializer import DataInitializer; DataIn
 
 ### 启动应用
 ```bash
-python -m streamlit run app.py
+python3.12 -m streamlit run app.py
 ```
 
 ## 注意事项

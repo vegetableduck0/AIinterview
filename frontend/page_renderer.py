@@ -366,13 +366,8 @@ class PageRenderer:
             for idx, suggestion in enumerate(suggestions[:5], 1):
                 priority_color = {'高': '🔴', '中': '🟡', '低': '🟢'}.get(suggestion.get('priority', '中'), '🟡')
                 with st.expander(f"{priority_color} {idx}. {suggestion['title']} ({suggestion['dimension']})"):
-                    col1, col2 = st.columns([3, 1])
-                    with col1:
-                        st.markdown(suggestion['content'])
-                    with col2:
-                        st.metric("当前得分", f"{suggestion.get('current_score', 0):.0f}分")
-                        st.metric("目标得分", f"{suggestion.get('target_score', 0):.0f}分")
-                        st.caption(f"预计周期: {suggestion.get('timeline', '1-2个月')}")
+                    st.markdown(suggestion['content'])
+                    st.caption(f"⏱️ 预计周期: {suggestion.get('timeline', '1-2个月')}")
                     
                     # 显示行动项
                     action_items = suggestion.get('action_items', [])

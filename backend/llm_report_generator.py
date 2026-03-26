@@ -11,6 +11,7 @@ from typing import Dict, List, Any, Optional
 from datetime import datetime
 
 from backend.llm_client import get_llm_client, is_llm_available
+from backend.rag_engine import rag_engine
 
 
 class LLMReportGenerator:
@@ -158,8 +159,8 @@ class LLMReportGenerator:
             total_score, dimension_scores, highlights, weaknesses
         )
         
-        # 生成建议
-        suggestions = self._generate_suggestions(qa_history, dimension_scores)
+        # 生成建议（使用RAG增强）
+        suggestions = self._generate_suggestions(qa_history, dimension_scores, position_id)
         
         return {
             'total_score': total_score,
@@ -268,22 +269,58 @@ class LLMReportGenerator:
         return base + dim_analysis + match
     
     def _generate_suggestions(self, qa_history: List[Dict], 
-                             dimension_scores: Dict) -> List[Dict]:
-        """生成建议"""
+                             dimension_scores: Dict,
+                             position_id: str = None) -> List[Dict]:
+        """
+        生成建议 - 使用RAG检索知识库提供个性化建议
+        
+        Args:
+            qa_history: 问答历史
+            dimension_scores: 维度分数
+            position_id: 岗位ID，用于RAG检索
+        """
         suggestions = []
         
         # 找出薄弱维度
         weak_dims = [(dim, score) for dim, score in dimension_scores.items() if score < 75]
         weak_dims.sort(key=lambda x: x[1])
         
-        # 为每个薄弱维度生成建议
+        # 尝试使用RAG获取个性化学习建议
+        rag_suggestions = []
+        if position_id and weak_dims:
+            try:
+                weak_dimension_names = [dim for dim, _ in weak_dims[:3]]
+                rag_suggestions = rag_engine.get_learning_suggestions(
+                    weak_dimension_names, position_id, top_k=2
+                )
+            except Exception as e:
+                print(f"RAG检索建议失败: {e}")
+        
+        # 使用RAG建议（如果有）
+        if rag_suggestions:
+            for rag_item in rag_suggestions[:3]:
+                suggestions.append({
+                    'title': f"【RAG推荐】{rag_item['title']}",
+                    'dimension': rag_item['dimension'],
+                    'content': rag_item['content'],
+                    'learning_suggestion': rag_item.get('learning_suggestion', ''),
+                    'priority': '高',
+                    'source': 'rag',
+                    'relevance_score': rag_item.get('relevance_score', 0)
+                })
+        
+        # 为每个薄弱维度生成通用建议（补充）
         for dim, score in weak_dims[:2]:
-            suggestions.append({
-                'title': f'提升{dim}能力',
-                'dimension': dim,
-                'content': f'当前{dim}得分{score:.0f}分，建议：1）系统学习相关知识点 2）多做针对性练习 3）总结常见面试题',
-                'priority': '高' if score < 60 else '中'
-            })
+            # 检查是否已有该维度的RAG建议
+            existing = [s for s in suggestions if s.get('dimension') == dim]
+            if not existing:
+                suggestions.append({
+                    'title': f'提升{dim}能力',
+                    'dimension': dim,
+                    'content': f'当前{dim}得分{score:.0f}分，建议：1）系统学习相关知识点 2）多做针对性练习 3）总结常见面试题',
+                    'priority': '高' if score < 60 else '中',
+                    'source': 'template'
+                })
         
         # 通用建议
         if len(suggestions) < 2:
@@ -291,7 +328,8 @@ class LLMReportGenerator:
                 'title': '建立持续学习习惯',
                 'dimension': '综合能力',
                 'content': '保持技术敏感度，每天学习1-2小时，关注技术博客和社区动态',
-                'priority': '中'
+                'priority': '中',
+                'source': 'template'
             })
         
         return suggestions

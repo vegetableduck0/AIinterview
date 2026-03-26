@@ -119,10 +119,14 @@ class LLMDialogueManager:
     def _check_stop_conditions(self, context: FollowUpContext, 
                                content_score: float,
                                answer: str,
-                               content_analysis: Dict) -> tuple[bool, str]:
+                               content_analysis: Dict,
+                               max_follow_up: int = 3) -> tuple[bool, str]:
         """
         检查是否应该停止追问
         
+        Args:
+            max_follow_up: 最大追问次数限制
+            
         Returns:
             (should_stop, reason)
         """
@@ -130,9 +134,9 @@ class LLMDialogueManager:
         if content_score >= self.stop_thresholds['high_score']:
             return True, f"回答质量优秀({content_score}分)，无需继续追问"
         
-        # 条件2: 追问次数已达上限
-        if context.follow_up_count >= self.stop_thresholds['max_follow_up']:
-            return True, f"追问次数已达上限({self.stop_thresholds['max_follow_up']}次)"
+        # 条件2: 追问次数已达上限（使用传入的参数）
+        if context.follow_up_count >= max_follow_up:
+            return True, f"追问次数已达上限({max_follow_up}次)"
         
         # 条件3: 连续追问未获得新信息
         if context.follow_up_count >= 2 and not context.has_new_information():
@@ -203,7 +207,7 @@ class LLMDialogueManager:
         # 智能终止检查
         if context:
             should_stop, stop_reason = self._check_stop_conditions(
-                context, content_score, answer, content_analysis
+                context, content_score, answer, content_analysis, max_follow_up
             )
             if should_stop:
                 return DialogueDecision(
@@ -349,10 +353,11 @@ class LLMDialogueManager:
                 should_stop_follow_up=True
             )
         
-        if follow_up_count >= self.stop_thresholds['max_follow_up']:
+        # 使用传入的max_follow_up参数，确保最多追问3次
+        if follow_up_count >= max_follow_up:
             return DialogueDecision(
                 action=DialogueAction.NEXT_QUESTION,
-                reasoning=f"追问次数已达上限({self.stop_thresholds['max_follow_up']}次)",
+                reasoning=f"追问次数已达上限({max_follow_up}次)",
                 suggested_question=None,
                 focus_area=None,
                 should_stop_follow_up=True
@@ -388,8 +393,8 @@ class LLMDialogueManager:
                 focus_area="技术细节",
                 should_stop_follow_up=False
             )
-        # 回答一般，可以追问一次挖掘深度
-        elif content_score < 75 and follow_up_count < 2:
+        # 回答一般，可以追问挖掘深度（但不超过最大追问次数）
+        elif content_score < 75 and follow_up_count < max_follow_up:
             return DialogueDecision(
                 action=DialogueAction.DEEP_DIVE,
                 reasoning="回答基本正确，可以深入探讨",

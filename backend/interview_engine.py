@@ -46,7 +46,7 @@ class InterviewEngine:
     
     def __init__(self):
         self.active_sessions: Dict[int, InterviewContext] = {}
-        self.max_follow_up = 2
+        self.max_follow_up = 3  # 最多追问3次
     
     def start_interview(self, position_id: str, user_id: str = 'anonymous') -> Tuple[int, str]:
         """开始面试"""
@@ -187,7 +187,9 @@ class InterviewEngine:
             scoring_result=scoring_result,
             qa_history=context.qa_history,
             follow_up_count=context.current_follow_up_count,
-            max_follow_up=self.max_follow_up
+            max_follow_up=self.max_follow_up,  # 传递最大追问次数
+            session_id=session_id,
+            question_idx=context.current_question_idx
         )
         
         # 构建返回结果
