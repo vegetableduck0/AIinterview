@@ -18,6 +18,11 @@ try:
 except ImportError:
     SENTENCE_TRANSFORMERS_AVAILABLE = False
 
+# 设置Hugging Face镜像源（国内访问）
+import os
+if not os.environ.get('HF_ENDPOINT'):
+    os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
+
 
 class RAGEngine:
     """
@@ -78,8 +83,8 @@ class RAGEngine:
         """
         if self._embedding_model is not None:
             # 使用本地模型
-            embedding = self._embedding_model.encode(text, convert_to_list=True)
-            return embedding
+            embedding = self._embedding_model.encode(text)
+            return embedding.tolist() if hasattr(embedding, 'tolist') else list(embedding)
         else:
             # 使用简单的词频向量作为fallback
             return self._simple_embedding(text)

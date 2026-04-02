@@ -161,13 +161,13 @@ class InterviewEngine:
             'question_type': question_type,
             'content_score': scoring_result['content_score'],
             'expression_score': scoring_result['expression_score'],
-            'dimension_scores': scoring_result['dimension_scores'],
+            'four_dimensions': scoring_result['four_dimensions'],
             'analysis': content_analysis,
             'is_follow_up': context.current_follow_up_count > 0 or follow_up_question is not None
         }
         
         # 保存到数据库
-        db.add_interview_qa(
+        qa_id = db.add_interview_qa(
             session_id=session_id,
             question_content=question_text,
             answer_content=answer,
@@ -175,6 +175,22 @@ class InterviewEngine:
             answer_type=answer_type,
             follow_up_count=context.current_follow_up_count
         )
+        
+        # 更新分数和分析结果到数据库
+        if qa_id > 0:
+            db.update_qa_analysis(
+                qa_id=qa_id,
+                content_score=scoring_result['content_score'],
+                expression_score=scoring_result['expression_score'],
+                analysis_result={
+                    'four_dimensions': scoring_result['four_dimensions'],
+                    'technical_concepts': content_analysis.get('technical_concepts', []),
+                    'knowledge_gaps': content_analysis.get('knowledge_gaps', {}),
+                    'technical_correctness': content_analysis.get('technical_correctness', {}),
+                    'knowledge_depth': content_analysis.get('knowledge_depth', {}),
+                    'position_match': content_analysis.get('position_match', {})
+                }
+            )
         
         # 更新上下文历史
         context.qa_history.append(qa_record)
@@ -197,7 +213,7 @@ class InterviewEngine:
             'analysis': {
                 'content_score': scoring_result['content_score'],
                 'expression_score': scoring_result['expression_score'],
-                'dimension_scores': scoring_result['dimension_scores'],
+                'four_dimensions': scoring_result['four_dimensions'],
                 'technical_concepts': content_analysis.get('technical_concepts', []),
                 'knowledge_gaps': content_analysis.get('knowledge_gaps', {})
             },

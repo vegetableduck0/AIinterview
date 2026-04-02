@@ -2,14 +2,15 @@
 
 ## 项目概述
 
-本系统是一个面向计算机相关专业学生的AI模拟面试与能力提升平台，基于**分层架构设计**，能够模拟不同技术岗位面试场景，进行多维度智能评估与反馈。
+本系统是一个面向计算机相关专业学生的AI模拟面试与能力提升平台，基于**分层架构设计**和**四维度评分体系**，能够模拟不同技术岗位面试场景，进行多维度智能评估与反馈。
 
 ### 核心设计理念
 
 - **分层架构**：内容分析 → 评分 → 对话管理 → 报告生成，各层职责清晰
+- **四维度评分**：技术正确性、知识深度、逻辑严谨性、岗位匹配度
 - **智能追问**：基于回答质量自动决策是否追问，支持追问终止条件
-- **多维度评估**：技术基础、框架应用、系统设计、项目经验、沟通表达
 - **数据驱动**：LLM可用时使用AI分析，不可用时自动降级为规则分析
+- **可解释性**：LLM生成每个维度的打分原因，让评估更透明
 
 ---
 
@@ -29,17 +30,23 @@
 - ✅ AI面试官多轮对话能力
 - ✅ **智能追问**：根据回答质量自动追问，支持多种终止条件
 
-### 3. 面试表现多维度分析
+### 3. 面试表现多维度分析（四维度评分体系）
 
 - ✅ **内容分析层**：技术概念提取、知识缺口识别、逻辑结构分析
-- ✅ **评分层**：多维度评分（内容分+表达分+维度分）
-- ✅ **对话管理层**：追问决策、终止条件判断
+- ✅ **四维度评分**：
+  - 技术正确性（30%）：技术概念使用是否正确
+  - 知识深度（25%）：知识掌握的深入程度
+  - 逻辑严谨性（25%）：回答的逻辑结构和连贯性
+  - 岗位匹配度（20%）：回答与岗位要求的匹配程度
+- ✅ **可解释性**：LLM生成每个维度的具体打分原因
 - 🔄 表达分析（语速、停顿、填充词等）
 
 ### 4. 结构化评估报告
 
 - ✅ 综合得分仪表盘
-- ✅ 雷达图展示各维度能力
+- ✅ 雷达图展示四维度能力
+- ✅ **最强维度中文显示**（如"技术正确性"而非"technical_correctness"）
+- ✅ **四维度详细分析**：包含LLM生成的打分原因
 - ✅ 亮点与不足分析
 - ✅ 个性化提升建议
 - ✅ 技术水平判定（初级/中级/高级）
@@ -77,10 +84,11 @@
 │  │  Content    │    │  Scoring    │    │  Dialogue   │    │
 │  │  Analyzer   │───▶│   Engine    │───▶│  Manager    │    │
 │  │             │    │             │    │             │    │
-│  │ • 技术概念  │    │ • 内容得分  │    │ • 追问决策  │    │
-│  │ • 知识缺口  │    │ • 表达得分  │    │ • 终止条件  │    │
-│  │ • 逻辑结构  │    │ • 维度得分  │    │ • 问题生成  │    │
-│  │ • 实践经验  │    │             │    │             │    │
+│  │ • 技术概念  │    │ • 四维度    │    │ • 追问决策  │    │
+│  │ • 知识缺口  │    │   评分      │    │ • 终止条件  │    │
+│  │ • 逻辑结构  │    │ • 加权计算  │    │ • 问题生成  │    │
+│  │ • 四维度    │    │ • 等级评定  │    │             │    │
+│  │   分析      │    │             │    │             │    │
 │  └─────────────┘    └─────────────┘    └──────┬──────┘    │
 │                                                 │           │
 │                                                 ▼           │
@@ -91,6 +99,8 @@
 │                                        │             │     │
 │                                        │ • 亮点分析  │     │
 │                                        │ • 不足分析  │     │
+│                                        │ • 四维度    │     │
+│                                        │   reasoning │     │
 │                                        │ • 建议生成  │     │
 │                                        └─────────────┘     │
 │                                                             │
@@ -133,24 +143,30 @@
 ┌─────────────┐
 │  内容分析层  │ ◄── LLM分析（可用时）
 │  (Analyzer) │ ◄── 规则分析（降级）
+│             │ 输出：技术概念、知识缺口、
+│             │       逻辑结构、四维度分析
 └──────┬──────┘
-       │ 技术概念、知识缺口、逻辑结构
+       │
        ▼
 ┌─────────────┐
 │   评分层    │ ◄── LLM评分（可用时）
 │  (Scoring)  │ ◄── 规则评分（降级）
+│             │ 输出：content_score、
+│             │       four_dimensions
 └──────┬──────┘
-       │ 内容分、表达分、维度分
+       │
        ▼
 ┌─────────────┐
 │  对话管理层  │ ◄── LLM决策（可用时）
 │ (Dialogue)  │ ◄── 规则决策（降级）
+│             │ 输出：追问/下一题/结束
 └──────┬──────┘
-       │ 追问/下一题/结束
+       │
        ▼
 ┌─────────────┐
 │  报告生成层  │ ◄── LLM生成（可用时）
 │  (Report)   │ ◄── 数据驱动（降级）
+│             │ 输出：报告、四维度reasoning
 └─────────────┘
 ```
 
@@ -161,9 +177,10 @@
 ```
 solo_builder/
 ├── app.py                          # 主入口文件（Streamlit）
+├── .env                            # 环境变量配置
 ├── requirements.txt                # Python依赖
 ├── README.md                       # 项目说明
-├── API_CONTRACT.md                 # API契约文档
+├── API_CONTRACT.md                 # API契约文档（v3.0）
 ├── PROJECT_STRUCTURE.md            # 架构说明文档
 │
 ├── config/                         # 配置目录
@@ -178,20 +195,20 @@ solo_builder/
 │   ├── __init__.py
 │   ├── interview_engine.py         # 面试引擎（协调器）
 │   ├── llm_client.py               # 大模型客户端
-│   ├── llm_content_analyzer.py     # 内容分析层
-│   ├── llm_scoring.py              # 评分层
+│   ├── llm_content_analyzer.py     # 内容分析层（四维度）
+│   ├── llm_scoring.py              # 评分层（四维度评分）
 │   ├── llm_dialogue_manager.py     # 对话管理层
-│   └── llm_report_generator.py     # 报告生成层
+│   └── llm_report_generator.py     # 报告生成层（含reasoning）
 │
 ├── data_engineering/               # 数据工程模块（谢小涛）
 │   ├── __init__.py
 │   ├── question_bank.py            # 题库管理
 │   ├── knowledge_base.py           # 知识库管理
 │   ├── data_initializer.py         # 数据初始化
-│   ├── import_excel.py             # Excel导入
-│   └── seed_data/                  # 种子数据
-│       ├── questions/              # 题目数据
-│       └── knowledge/              # 知识库数据
+│   ├── seed_data/                  # 种子数据
+│   │   ├── questions/              # 题目数据
+│   │   └── knowledge/              # 知识库数据
+│   └── knowledge_docs/             # 本地知识库资料（大赛交付物）
 │
 ├── speech_analysis/                # 语音分析模块（唐润源）
 │   ├── __init__.py
@@ -201,27 +218,16 @@ solo_builder/
 │
 ├── frontend/                       # 前端模块（陈彦伶）
 │   ├── __init__.py
-│   ├── page_renderer.py            # 页面渲染
+│   ├── page_renderer.py            # 页面渲染（四维度展示）
 │   └── chart_generator.py          # 图表生成
 │
-├── test/                           # 测试模块 ⭐ 新增
+├── test/                           # 测试模块
 │   ├── __init__.py
-│   ├── run_all_tests.py            # 测试入口
 │   ├── test_dialogue_manager.py    # 对话管理测试
 │   ├── test_content_analyzer.py    # 内容分析测试
 │   ├── test_scoring_engine.py      # 评分引擎测试
 │   ├── test_report_generator.py    # 报告生成测试
 │   └── test_full_interview_flow.py # 完整流程测试
-│
-├── scripts/                        # 工具脚本
-│   ├── import_excel_data.py
-│   ├── preview_excel.py
-│   └── reset_and_import.py
-│
-├── docs/                           # 文档目录
-│   ├── A05赛题.txt
-│   ├── *.xlsx                      # Excel数据源
-│   └── *.txt                       # 其他文档
 │
 └── data/                           # 数据目录
     └── interview_system.db         # SQLite数据库
@@ -233,10 +239,10 @@ solo_builder/
 
 | 负责人 | 模块 | 核心职责 |
 |--------|------|----------|
-| **杨健** | `backend/` | 分层架构设计、面试引擎、评分引擎、对话管理、报告生成、LLM集成 |
-| **谢小涛** | `data_engineering/` | 岗位定义、题库构建、知识库整理、数据初始化、Excel导入 |
+| **杨健** | `backend/` | 分层架构设计、面试引擎、四维度评分引擎、对话管理、报告生成（含reasoning）、LLM集成 |
+| **谢小涛** | `data_engineering/` | 岗位定义、题库构建、知识库整理、数据初始化、本地知识库资料（大赛交付物） |
 | **唐润源** | `speech_analysis/` | 语音输入、ASR转写、表达特征分析、语速/停顿/填充词分析 |
-| **陈彦伶** | `frontend/` | 界面开发、数据可视化、全流程交互、演示视频 |
+| **陈彦伶** | `frontend/` | 界面开发、数据可视化、四维度展示（含最强维度中文显示）、全流程交互、演示视频 |
 
 ---
 
@@ -248,13 +254,21 @@ solo_builder/
 pip install -r requirements.txt
 ```
 
-### 2. 配置环境变量（可选）
+### 2. 配置环境变量
 
 创建 `.env` 文件：
 
 ```bash
 # 通义千问 API Key（用于LLM增强功能）
-DASHSCOPE_API_KEY=your_api_key_here
+DASHSCOPE_API_KEY=sk-617a975f6cbe430c97d37181948f4c55
+QWEN_MODEL=qwen-turbo
+QWEN_TEMPERATURE=0.7
+
+# 数据库配置
+DATABASE_PATH=./data/interview_system.db
+
+# 功能开关
+USE_LLM=true
 ```
 
 > 如果不配置API Key，系统将自动使用规则分析，无需LLM也能正常运行。
@@ -262,13 +276,13 @@ DASHSCOPE_API_KEY=your_api_key_here
 ### 3. 初始化数据
 
 ```bash
-python -c "from data_engineering.data_initializer import init_all_data; init_all_data()"
+python -c "from data_engineering.data_initializer import DataInitializer; DataInitializer().init_all()"
 ```
 
 ### 4. 启动应用
 
 ```bash
-streamlit run app.py
+python3.12 -m streamlit run app.py
 ```
 
 应用将在 http://localhost:8501 启动
@@ -277,28 +291,15 @@ streamlit run app.py
 
 ## 测试
 
-### 运行所有测试
+### 运行测试
 
 ```bash
-cd test
-python run_all_tests.py
-```
-
-### 运行单个模块测试
-
-```bash
-python run_all_tests.py dialogue    # 对话管理模块
-python run_all_tests.py content     # 内容分析模块
-python run_all_tests.py scoring     # 评分模块
-python run_all_tests.py report      # 报告生成模块
-python run_all_tests.py flow        # 完整流程测试
-```
-
-### 直接运行测试文件
-
-```bash
-python test_dialogue_manager.py
-python test_full_interview_flow.py
+# 运行单个测试模块
+python test/test_dialogue_manager.py
+python test/test_content_analyzer.py
+python test/test_scoring_engine.py
+python test/test_report_generator.py
+python test/test_full_interview_flow.py
 ```
 
 ---
@@ -313,13 +314,31 @@ python test_full_interview_flow.py
    - 中等回答（60-85分）：可能追问1-2次
    - 低分回答（<60分）：追问澄清
 5. **查看报告**：面试结束后查看多维度评估报告
+   - 四维度雷达图
+   - 最强维度中文显示
+   - 每个维度的打分原因（LLM生成）
 6. **成长追踪**：多次面试后查看能力提升曲线
 
 ---
 
 ## 核心特性详解
 
-### 1. 智能追问策略
+### 1. 四维度评分体系
+
+| 维度 | 权重 | 说明 | 数据来源 |
+|------|------|------|----------|
+| **技术正确性** | 30% | 技术概念使用是否正确 | content_analyzer.technical_correctness |
+| **知识深度** | 25% | 知识掌握的深入程度 | content_analyzer.knowledge_depth |
+| **逻辑严谨性** | 25% | 回答的逻辑结构和连贯性 | content_analyzer.logical_structure |
+| **岗位匹配度** | 20% | 回答与岗位要求的匹配程度 | content_analyzer.position_match |
+
+**等级划分**：
+- 优秀（85-100分）：表现突出，技术扎实
+- 良好（75-84分）：表现良好，有提升空间
+- 一般（60-74分）：基本达标，需要加强
+- 待提升（0-59分）：明显不足，需要系统学习
+
+### 2. 智能追问策略
 
 **终止条件**（满足任一即停止追问）：
 - ✅ 回答质量优秀（≥85分）
@@ -334,59 +353,55 @@ python test_full_interview_flow.py
 - `DEEP_DIVE`：深度挖掘（回答较好，探讨更深入）
 - `NEXT_QUESTION`：进入下一题
 
-### 2. 分层评分机制
+### 3. 可解释性评估
+
+**LLM生成打分原因**：
+- 每个维度都有 `reasoning` 字段
+- 解释为什么给这个分数
+- 基于哪些具体表现
+- 有哪些例子支撑
+
+**示例**：
+```
+技术正确性 - 84分 - 良好
+💡 打分依据：在Redis缓存穿透问题的回答中，正确识别了缓存穿透的定义，
+   并准确提到了布隆过滤器和缓存空值两种解决方案。但缺少对随机过期时间
+   方案的提及，且对布隆过滤器的原理解释不够深入，因此扣减部分分数。
+```
+
+### 4. 分层评分机制
 
 **内容分析层**输出：
 - `technical_concepts`: 技术概念列表
 - `knowledge_gaps`: 知识缺口分析
 - `logical_structure`: 逻辑结构（清晰度、连贯性、示例）
-- `practical_application`: 实践经验（有无、水平、案例数）
+- `practical_application`: 实践经验
+- `technical_correctness`: 技术正确性分析（四维度之一）
+- `knowledge_depth`: 知识深度分析（四维度之一）
+- `position_match`: 岗位匹配度分析（四维度之一）
 
 **评分层**输出：
-- `content_score`: 内容得分（0-100）
-- `expression_score`: 表达得分（0-100）
-- `dimension_scores`: 各维度得分（技术基础、框架应用等）
+- `content_score`: 内容总得分（0-100，四维度加权平均）
+- `expression_score`: 表达得分（0-100，预留接口）
+- `four_dimensions`: 四个维度的详细得分和等级
 
 **评分算法**：
 - LLM可用时：使用通义千问进行智能评分
-- LLM不可用时：基于规则的评分（技术概念数、知识缺口、逻辑清晰度等）
+- LLM不可用时：基于规则的评分（权重：技术正确性30%、知识深度25%、逻辑严谨性25%、岗位匹配度20%）
 
-### 3. 报告生成
+### 5. 报告生成
 
 **数据驱动生成**（LLM不可用时）：
 - 亮点分析：基于高分回答自动提取
 - 不足分析：基于低分回答和知识缺口
+- 四维度分析：score、level、issues/gaps/strengths/matched
 - 建议生成：针对薄弱维度的改进建议
-- 技术水平：初级/中级/高级判定
 
 **LLM增强生成**（LLM可用时）：
 - 更自然的总体评价
 - 更精准的亮点和不足描述
+- **四维度reasoning**：每个维度的具体打分原因
 - 更个性化的改进建议
-
----
-
-## 评估维度
-
-### Java后端岗位
-
-| 维度 | 权重 | 说明 |
-|------|------|------|
-| 技术基础 | 25% | Java语言基础、集合框架、多线程、JVM |
-| 框架应用 | 25% | Spring生态、ORM框架、缓存技术 |
-| 系统设计 | 20% | 数据库设计、API设计、架构理解 |
-| 项目经验 | 15% | 实际项目经历、问题解决能力 |
-| 沟通表达 | 15% | 逻辑表达、技术沟通能力 |
-
-### Web前端岗位
-
-| 维度 | 权重 | 说明 |
-|------|------|------|
-| 前端基础 | 25% | HTML/CSS/JS基础、DOM操作、浏览器原理 |
-| 框架应用 | 25% | React/Vue框架、状态管理、组件化 |
-| 工程能力 | 20% | 构建工具、性能优化、工程化实践 |
-| 项目经验 | 15% | 实际项目经历、组件设计能力 |
-| 沟通表达 | 15% | 逻辑表达、产品理解能力 |
 
 ---
 
@@ -404,7 +419,7 @@ python test_full_interview_flow.py
 
 ## 文档
 
-- **API_CONTRACT.md** - 模块间接口契约文档
+- **API_CONTRACT.md** - 模块间接口契约文档（v3.0，含四维度评分接口）
 - **PROJECT_STRUCTURE.md** - 架构说明和协作规范
 - **README.md** - 项目说明（本文档）
 

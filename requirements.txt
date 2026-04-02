@@ -1,9 +1,29 @@
+# 前端框架
 streamlit==1.28.0
+
+# 环境变量管理
 python-dotenv==1.0.0
+
+# 数据处理
 pandas==2.0.3
+numpy==1.24.3
+
+# 数据可视化
 plotly==5.17.0
+
+# 配置管理
 PyYAML==6.0.1
+
+# HTTP请求（通义千问API）
 requests==2.31.0
+
+# RAG检索引擎
 chromadb==0.4.18
 sentence-transformers==2.2.2
-numpy==1.24.3
+
+# 数据库（SQLite内置于Python）
+# sqlite3 无需额外安装
+
+# 语音分析（预留）
+# openai-whisper>=20231117
+# pydub>=0.25.1

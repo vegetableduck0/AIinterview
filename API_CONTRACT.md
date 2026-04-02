@@ -2,8 +2,8 @@
 
 本文档定义了各模块之间的接口契约，确保团队分工协作时接口一致。
 
-**版本**: 2.0  
-**最后更新**: 2026-03-26
+**版本**: 3.0  
+**最后更新**: 2026-04-02
 
 ## 模块划分
 
@@ -57,6 +57,7 @@ class InterviewEngine:
             'analysis': {
                 'content_score': float,
                 'expression_score': float,
+                'four_dimensions': Dict,  # 四维度详细得分
                 'highlights': List[str],
                 'weaknesses': List[str],
                 'suggestions': List[str]
@@ -70,7 +71,8 @@ class InterviewEngine:
         获取面试报告
         Returns: {
             'total_score': float,
-            'dimension_scores': Dict[str, float],
+            'dimension_scores': Dict[str, Dict],  # 包含四维度得分
+            'four_dimensions': Dict[str, Dict],   # 四维度详细分析（含reasoning）
             'highlights': List[str],
             'weaknesses': List[str],
             'improvement_suggestions': List[Dict],
@@ -121,10 +123,13 @@ class LLMDialogueManager:
     def __init__(self, use_llm: bool = True)
     
     def decide_next_action(self, question: str, answer: str,
-                          content_analysis: Dict, score_result: Dict,
-                          follow_up_context: FollowUpContext) -> DialogueDecision:
+                          content_analysis: Dict, scoring_result: Dict,
+                          qa_history: List[Dict], follow_up_count: int,
+                          max_follow_up: int = 3) -> DialogueDecision:
         """
         决定下一步动作
+        Args:
+            scoring_result: 包含 four_dimensions 的评分结果
         Returns: DialogueDecision
         """
         pass
@@ -136,7 +141,7 @@ class LLMDialogueManager:
     
     def _check_stop_conditions(self, context: FollowUpContext, 
                                content_score: float, answer: str,
-                               knowledge_gaps: Dict) -> Tuple[bool, Optional[str]]:
+                               knowledge_gaps: Dict, max_follow_up: int = 3) -> Tuple[bool, Optional[str]]:
         """
         检查是否应该停止追问
         Returns: (should_stop, reason)
@@ -170,20 +175,38 @@ class LLMContentAnalyzer:
                 'has_practical_exp': bool,        # 是否有实践经验
                 'experience_level': str,          # 经验水平（基础/中级/高级）
                 'specific_cases': int             # 具体案例数量
+            },
+            'technical_correctness': {            # 技术正确性分析（新增）
+                'is_correct': bool,               # 是否正确
+                'errors': List[str],              # 错误列表
+                'misconceptions': List[str],      # 概念误解
+                'accuracy_score': float           # 准确性评分（0-100）
+            },
+            'knowledge_depth': {                  # 知识深度分析（新增）
+                'depth_level': str,               # 深度层次（表层/理解/掌握/精通）
+                'has_deep_understanding': bool,   # 是否有深入理解
+                'missing_advanced_points': List[str],  # 缺失的深入要点
+                'depth_score': float              # 深度评分（0-100）
+            },
+            'position_match': {                   # 岗位匹配度分析（新增）
+                'match_score': float,             # 匹配度评分（0-100）
+                'matched_requirements': List[str],  # 符合的岗位技能
+                'missing_requirements': List[str],  # 缺失的岗位技能
+                'relevance': str                  # 相关性（高/中/低）
             }
         }
         """
         pass
     
     def _analyze_with_llm(self, question: str, answer: str, position_id: str) -> Dict
-    def _analyze_with_rules(self, question: str, answer: str) -> Dict
+    def _analyze_with_rules(self, question: str, answer: str, position_id: str) -> Dict
 ```
 
 ### 1.4 ScoringEngine - 评分引擎
 
 ```python
 class ScoringEngine:
-    """评分引擎 - 负责多维度评分"""
+    """评分引擎 - 负责多维度评分（四维度评分架构）"""
     
     def __init__(self, use_llm: bool = True)
     
@@ -192,27 +215,50 @@ class ScoringEngine:
         """
         评分
         Returns: {
-            'content_score': float,           # 0-100
-            'expression_score': float,        # 0-100
-            'dimension_scores': {
-                '技术基础': float,
-                '框架应用': float,
-                '系统设计': float,
-                '项目经验': float,
-                '沟通表达': float
+            'content_score': float,           # 内容总得分（0-100，四个维度的加权平均）
+            'expression_score': float,        # 表达得分（0-100，预留接口）
+            'four_dimensions': {              # 四个维度的详细得分（新增）
+                'technical_correctness': {
+                    'score': float,           # 得分（0-100）
+                    'level': str,             # 等级（优秀/良好/一般/待提升）
+                    'issues': List[str]       # 存在的问题
+                },
+                'knowledge_depth': {
+                    'score': float,
+                    'level': str,
+                    'gaps': List[str]         # 知识缺口
+                },
+                'logical_rigor': {
+                    'score': float,
+                    'level': str,
+                    'strengths': List[str]     # 逻辑优点
+                },
+                'position_match': {
+                    'score': float,
+                    'level': str,
+                    'matched': List[str],     # 匹配的技能
+                    'missing': List[str]      # 缺失的技能
+                }
             }
         }
         """
         pass
     
-    def calculate_total_score(self, qa_history: List[Dict]) -> float:
-        """计算总分"""
+    def calculate_final_scores(self, qa_history: List[Dict]) -> Dict[str, Dict]:
+        """
+        计算最终四维度得分
+        Returns: {
+            'technical_correctness': {'score': float, 'level': str},
+            'knowledge_depth': {'score': float, 'level': str},
+            'logical_rigor': {'score': float, 'level': str},
+            'position_match': {'score': float, 'level': str}
+        }
+        """
         pass
     
     def _score_with_llm(self, question: str, answer: str, question_type: str,
                        content_analysis: Dict, position_id: str) -> Dict
-    def _score_with_rules(self, content_analysis: Dict, question_type: str, 
-                         position_id: str) -> Dict
+    def _score_with_rules(self, content_analysis: Dict, position_id: str) -> Dict
 ```
 
 ### 1.5 LLMReportGenerator - 报告生成器
@@ -224,54 +270,94 @@ class LLMReportGenerator:
     def __init__(self, use_llm: bool = True)
     
     def generate(self, qa_history: List[Dict], total_score: float,
-                dimension_scores: Dict[str, float], position_id: str,
+                dimension_scores: Dict[str, Dict], position_id: str,
                 position_name: str) -> Dict[str, Any]:
         """
         生成评估报告
+        Args:
+            dimension_scores: 各维度最终得分，格式为 {维度名: {'score': float, 'level': str}}
         Returns: {
-            'overall_assessment': str,           # 总体评价
-            'highlights': List[str],             # 亮点
-            'weaknesses': List[str],             # 不足
-            'improvement_suggestions': List[{    # 改进建议
-                'area': str,
-                'priority': str,
-                'action': str,
-                'resources': List[str]
+            'total_score': float,
+            'dimension_scores': Dict[str, Dict],  # 各维度最终得分
+            'four_dimensions': Dict[str, Dict],   # 四维度详细分析（含reasoning打分原因）
+            'overall_assessment': str,            # 总体评价
+            'highlights': List[str],              # 亮点
+            'weaknesses': List[str],              # 不足
+            'improvement_suggestions': List[{     # 改进建议
+                'title': str,
+                'dimension': str,
+                'content': str
             }],
-            'learning_path': {
-                'current_level': str,
-                'target_level': str,
-                'stages': List[Dict]
-            }
+            'technical_analysis': {
+                'level': str,                     # 技术水平（初级/中级/高级）
+                'position_match': float           # 岗位匹配度（0-100）
+            },
+            'qa_summary': List[Dict],             # 问答摘要
+            'qa_details': List[Dict],             # 问答详情
+            'generated_at': str,                  # 生成时间
+            'report_version': str,                # 报告版本
+            'data_driven': bool                   # 是否为数据驱动生成
         }
         """
         pass
     
-    def _generate_with_llm(self, interview_data: Dict) -> Dict
-    def _generate_data_driven(self, interview_data: Dict) -> Dict
+    def _generate_with_llm(self, interview_data: Dict) -> Dict:
+        """
+        使用LLM生成报告
+        LLM会生成 four_dimensions_analysis，包含每个维度的 reasoning（打分原因）
+        """
+        pass
+    
+    def _generate_data_driven(self, interview_data: Dict) -> Dict:
+        """
+        基于数据生成报告（LLM不可用时）
+        四维度分析包含 score, level, issues/gaps/strengths/matched
+        """
+        pass
+    
+    def _analyze_four_dimensions(self, qa_history: List[Dict]) -> Dict[str, Dict]:
+        """
+        分析四个维度
+        Returns: {
+            'technical_correctness': {'score': float, 'level': str, 'issues': List[str]},
+            'knowledge_depth': {'score': float, 'level': str, 'gaps': List[str]},
+            'logical_rigor': {'score': float, 'level': str, 'strengths': List[str]},
+            'position_match': {'score': float, 'level': str, 'matched': List[str], 'missing': List[str]}
+        }
+        """
+        pass
 ```
 
 ### 1.6 LLMClient - 大模型客户端
 
 ```python
-class LLMClient:
-    """大模型客户端 - 用于智能追问和深度分析"""
+@dataclass
+class LLMConfig:
+    """大模型配置"""
+    api_key: str
+    base_url: str = "https://dashscope.aliyuncs.com/api/v1"
+    model: str = "qwen-turbo"
+    temperature: float = 0.7
+    max_tokens: int = 2000
+
+
+class QwenClient:
+    """通义千问客户端"""
     
-    def __init__(self, api_key: Optional[str] = None, 
-                 base_url: str = "https://api.moonshot.cn/v1",
-                 model: str = "moonshot-v1-8k")
+    def __init__(self, config: Optional[LLMConfig] = None)
     
     def chat(self, messages: List[Dict[str, str]], 
-             temperature: float = 0.7) -> str:
-        """发送对话请求"""
+             temperature: Optional[float] = None,
+             max_tokens: Optional[int] = None) -> str:
+        """调用通义千问进行对话"""
         pass
     
     def is_available(self) -> bool:
-        """检查LLM是否可用"""
+        """检查客户端是否可用"""
         pass
 
 
-def get_llm_client() -> LLMClient:
+def get_llm_client() -> QwenClient:
     """获取LLM客户端单例"""
     pass
 
@@ -541,24 +627,20 @@ FATIGUE_SIGNALS = ['就这样', '不清楚', '不知道', '随便', '大概', '�
 | 测试文件 | 测试内容 | 说明 |
 |---------|---------|------|
 | `test_dialogue_manager.py` | 对话管理 | 测试追问上下文、终止条件、规则决策 |
-| `test_content_analyzer.py` | 内容分析 | 测试技术概念提取、知识缺口分析 |
-| `test_scoring_engine.py` | 评分引擎 | 测试多维度评分、总分计算 |
-| `test_report_generator.py` | 报告生成 | 测试报告生成、亮点不足分析 |
+| `test_content_analyzer.py` | 内容分析 | 测试技术概念提取、知识缺口分析、四维度分析 |
+| `test_scoring_engine.py` | 评分引擎 | 测试四维度评分、加权计算、等级评定 |
+| `test_report_generator.py` | 报告生成 | 测试报告生成、四维度分析、亮点不足分析 |
 | `test_full_interview_flow.py` | 完整流程 | 模拟真实面试对话流程 |
-| `run_all_tests.py` | 测试入口 | 统一运行所有测试模块 |
 
 ### 6.2 运行测试
 
 ```bash
-# 运行所有测试
-python test/run_all_tests.py
-
 # 运行单个测试模块
-python test/run_all_tests.py --module dialogue    # 对话管理
-python test/run_all_tests.py --module content     # 内容分析
-python test/run_all_tests.py --module scoring     # 评分模块
-python test/run_all_tests.py --module report      # 报告生成
-python test/run_all_tests.py --module flow        # 完整流程
+python test/test_dialogue_manager.py
+python test/test_content_analyzer.py
+python test/test_scoring_engine.py
+python test/test_report_generator.py
+python test/test_full_interview_flow.py
 ```
 
 ### 6.3 测试模块接口
@@ -622,7 +704,7 @@ def test_xxx():
     'end_time': str,
     'status': str,  # 'ongoing' | 'completed'
     'total_score': float,
-    'dimension_scores': Dict[str, float],
+    'dimension_scores': Dict[str, Dict],  # 四维度得分
     'report_content': Dict
 }
 ```
@@ -638,6 +720,7 @@ def test_xxx():
     'answer_type': str,  # 'text' | 'voice'
     'content_score': float,
     'expression_score': float,
+    'four_dimensions': Dict[str, Dict],  # 四维度详细得分
     'analysis_result': Dict
 }
 ```
@@ -656,6 +739,49 @@ def test_xxx():
 }
 ```
 
+### Report (评估报告)
+```python
+{
+    'total_score': float,
+    'dimension_scores': Dict[str, Dict],  # 各维度最终得分
+    'four_dimensions': {
+        'technical_correctness': {
+            'score': float,
+            'level': str,
+            'issues': List[str],
+            'reasoning': str  # LLM生成的打分原因
+        },
+        'knowledge_depth': {
+            'score': float,
+            'level': str,
+            'gaps': List[str],
+            'reasoning': str
+        },
+        'logical_rigor': {
+            'score': float,
+            'level': str,
+            'strengths': List[str],
+            'reasoning': str
+        },
+        'position_match': {
+            'score': float,
+            'level': str,
+            'matched': List[str],
+            'missing': List[str],
+            'reasoning': str
+        }
+    },
+    'overall_assessment': str,
+    'highlights': List[str],
+    'weaknesses': List[str],
+    'improvement_suggestions': List[Dict],
+    'technical_analysis': {
+        'level': str,
+        'position_match': float
+    }
+}
+```
+
 ---
 
 ## 模块依赖关系
@@ -667,16 +793,54 @@ backend/
 ├── llm_content_analyzer.py  # 依赖: llm_client
 ├── llm_scoring.py           # 依赖: llm_client, shared.database
 ├── llm_report_generator.py  # 依赖: llm_client
-└── llm_client.py            # 无依赖
+└── llm_client.py            # 依赖: python-dotenv (从.env读取API Key)
 
 test/
 ├── test_dialogue_manager.py    # 依赖: backend.llm_dialogue_manager
 ├── test_content_analyzer.py    # 依赖: backend.llm_content_analyzer
 ├── test_scoring_engine.py      # 依赖: backend.llm_scoring
 ├── test_report_generator.py    # 依赖: backend.llm_report_generator
-├── test_full_interview_flow.py # 依赖: backend.interview_engine, shared.database
-└── run_all_tests.py            # 依赖: 所有测试模块
+├── test_full_interview_flow.py # 依赖: backend.interview_engine
+└── (所有测试文件)              # 依赖: python-dotenv (从.env加载环境变量)
 ```
+
+---
+
+## 四维度评分架构
+
+### 维度定义
+
+| 维度 | 英文标识 | 权重 | 说明 |
+|------|---------|------|------|
+| 技术正确性 | technical_correctness | 30% | 技术概念使用是否正确 |
+| 知识深度 | knowledge_depth | 25% | 知识掌握的深入程度 |
+| 逻辑严谨性 | logical_rigor | 25% | 回答的逻辑结构和连贯性 |
+| 岗位匹配度 | position_match | 20% | 回答与岗位要求的匹配程度 |
+
+### 维度数据结构
+
+```python
+# 单个维度数据结构
+{
+    'score': float,        # 得分（0-100）
+    'level': str,          # 等级（优秀/良好/一般/待提升）
+    'issues': List[str],   # 技术正确性：存在的问题
+    'gaps': List[str],     # 知识深度：知识缺口
+    'strengths': List[str],  # 逻辑严谨性：优点
+    'matched': List[str],  # 岗位匹配度：匹配的技能
+    'missing': List[str],  # 岗位匹配度：缺失的技能
+    'reasoning': str       # LLM生成的打分原因（可选）
+}
+```
+
+### 等级划分
+
+| 分数范围 | 等级 | 说明 |
+|---------|------|------|
+| 85-100 | 优秀 | 表现突出，技术扎实 |
+| 75-84 | 良好 | 表现良好，有提升空间 |
+| 60-74 | 一般 | 基本达标，需要加强 |
+| 0-59 | 待提升 | 明显不足，需要系统学习 |
 
 ---
 
@@ -691,6 +855,13 @@ test/
 ---
 
 ## 更新日志
+
+### v3.0 (2026-04-02)
+- 更新为四维度评分架构（技术正确性、知识深度、逻辑严谨性、岗位匹配度）
+- 添加 four_dimensions 字段到所有相关接口
+- 更新报告生成器接口，支持 reasoning（打分原因）
+- 更新测试模块文档
+- 添加维度等级划分标准
 
 ### v2.0 (2026-03-26)
 - 添加测试模块文档 (test/)

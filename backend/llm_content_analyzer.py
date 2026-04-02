@@ -1,8 +1,8 @@
 """
 内容分析层
-职责：只负责深度内容理解，提取技术概念、分析知识缺口
+职责：只负责深度内容理解，提取技术概念、分析知识缺口、评估技术正确性、知识深度、岗位匹配度
 输入：问题、回答、岗位信息
-输出：内容分析结果（技术概念、知识缺口、逻辑结构等）
+输出：内容分析结果（技术概念、知识缺口、逻辑结构、技术正确性、知识深度、岗位匹配度等）
 """
 import os
 import json
@@ -34,6 +34,9 @@ class LLMContentAnalyzer:
                 - knowledge_gaps: 知识缺口分析
                 - logical_structure: 逻辑结构分析
                 - practical_application: 实践应用分析
+                - technical_correctness: 技术正确性分析（新增）
+                - knowledge_depth: 知识深度分析（新增）
+                - position_match: 岗位匹配度分析（新增）
         """
         if self.use_llm and is_llm_available():
             try:
@@ -41,7 +44,7 @@ class LLMContentAnalyzer:
             except Exception as e:
                 print(f"LLM内容分析失败: {e}")
         
-        return self._analyze_with_rules(question, answer)
+        return self._analyze_with_rules(question, answer, position_id)
     
     def _analyze_with_llm(self, question: str, answer: str, position_id: str) -> Dict[str, Any]:
         """使用LLM进行深度分析"""
@@ -73,12 +76,33 @@ class LLMContentAnalyzer:
    - experience_level: 经验水平（基础/中级/高级）
    - specific_cases: 具体案例数量（数字）
 
+5. technical_correctness: 技术正确性分析（对象）
+   - is_correct: 技术概念使用是否正确（true/false）
+   - errors: 技术错误列表（字符串数组）
+   - misconceptions: 概念误解列表（字符串数组）
+   - accuracy_score: 准确性评分（0-100）
+
+6. knowledge_depth: 知识深度分析（对象）
+   - depth_level: 深度层次（表层/理解/掌握/精通）
+   - has_deep_understanding: 是否有深入理解（true/false）
+   - missing_advanced_points: 缺失的深入要点（字符串数组）
+   - depth_score: 深度评分（0-100）
+
+7. position_match: 岗位匹配度分析（对象）
+   - match_score: 匹配度评分（0-100）
+   - matched_requirements: 符合的岗位技能（字符串数组）
+   - missing_requirements: 缺失的岗位技能（字符串数组）
+   - relevance: 回答与岗位相关性（高/中/低）
+
 返回格式示例：
 {{
   "technical_concepts": ["概念1", "概念2"],
   "knowledge_gaps": {{"knowledge_gaps": ["缺口1"], "severity": "中"}},
-  "logical_structure": {{"clarity": "良好", "coherence": "良好", "has_examples": true}},
-  "practical_application": {{"has_practical_exp": true, "experience_level": "中级", "specific_cases": 2}}
+  "logical_structure": {{"clarity": "优秀", "coherence": "良好", "has_examples": true}},
+  "practical_application": {{"has_practical_exp": true, "experience_level": "中级", "specific_cases": 2}},
+  "technical_correctness": {{"is_correct": true, "errors": [], "misconceptions": [], "accuracy_score": 85}},
+  "knowledge_depth": {{"depth_level": "掌握", "has_deep_understanding": true, "missing_advanced_points": [], "depth_score": 80}},
+  "position_match": {{"match_score": 82, "matched_requirements": ["Spring"], "missing_requirements": ["微服务"], "relevance": "高"}}
 }}"""
         
         response = self.llm_client.chat([{"role": "user", "content": prompt}])
@@ -92,11 +116,15 @@ class LLMContentAnalyzer:
             analysis.setdefault('knowledge_gaps', {'knowledge_gaps': [], 'severity': '低'})
             analysis.setdefault('logical_structure', {'clarity': '良好', 'coherence': '良好', 'has_examples': False})
             analysis.setdefault('practical_application', {'has_practical_exp': False, 'experience_level': '基础', 'specific_cases': 0})
+            # 新增字段默认值
+            analysis.setdefault('technical_correctness', {'is_correct': True, 'errors': [], 'misconceptions': [], 'accuracy_score': 75})
+            analysis.setdefault('knowledge_depth', {'depth_level': '理解', 'has_deep_understanding': False, 'missing_advanced_points': [], 'depth_score': 70})
+            analysis.setdefault('position_match', {'match_score': 70, 'matched_requirements': [], 'missing_requirements': [], 'relevance': '中'})
             return analysis
         
         raise ValueError("无法解析LLM响应")
     
-    def _analyze_with_rules(self, question: str, answer: str) -> Dict[str, Any]:
+    def _analyze_with_rules(self, question: str, answer: str, position_id: str = None) -> Dict[str, Any]:
         """基于规则的简单分析"""
         answer_lower = answer.lower()
         
@@ -117,6 +145,20 @@ class LLMContentAnalyzer:
         # 简单判断实践经验
         has_practical = any(word in answer for word in ['项目', '实际', '生产', '线上', '部署'])
         
+        # 简单判断技术正确性（基于常见错误关键词）
+        common_error_keywords = ['错误', '不对', '不正确']
+        has_error_indicators = any(err in answer for err in common_error_keywords)
+        
+        # 简单判断知识深度
+        depth_keywords = ['原理', '机制', '底层', '源码', '实现']
+        deep_indicators = sum(1 for kw in depth_keywords if kw in answer)
+        depth_score = 60 + min(deep_indicators * 10, 30) + (10 if has_examples else 0)
+        if len(answer) > 200:
+            depth_score += 5
+        depth_score = min(100, depth_score)
+        
+        depth_level = '精通' if depth_score >= 90 else '掌握' if depth_score >= 80 else '理解' if depth_score >= 70 else '表层'
+        
         return {
             'technical_concepts': technical_concepts,
             'knowledge_gaps': {'knowledge_gaps': [], 'severity': '低'},
@@ -129,6 +171,25 @@ class LLMContentAnalyzer:
                 'has_practical_exp': has_practical,
                 'experience_level': '中级' if has_practical else '基础',
                 'specific_cases': 1 if has_examples else 0
+            },
+            # 新增字段 - 规则分析版本
+            'technical_correctness': {
+                'is_correct': not has_error_indicators,
+                'errors': [],
+                'misconceptions': [],
+                'accuracy_score': 80 if not has_error_indicators else 60
+            },
+            'knowledge_depth': {
+                'depth_level': depth_level,
+                'has_deep_understanding': depth_score >= 80,
+                'missing_advanced_points': [],
+                'depth_score': depth_score
+            },
+            'position_match': {
+                'match_score': 70 + min(len(technical_concepts) * 3, 20),
+                'matched_requirements': technical_concepts[:3],
+                'missing_requirements': [],
+                'relevance': '高' if len(technical_concepts) >= 2 else '中'
             }
         }
 

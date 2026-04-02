@@ -1,134 +1,152 @@
 """
 对话管理模块测试脚本
-测试对话决策、追问生成、终止条件等功能
+测试对话决策、追问生成、智能终止条件等功能
 """
 import sys
 import os
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
+# 加载环境变量
+from dotenv import load_dotenv
+load_dotenv()
+
 from backend.llm_dialogue_manager import dialogue_manager, DialogueAction, FollowUpContext
 
 
-def test_follow_up_context():
-    """测试追问上下文"""
+def test_rule_based_decision():
+    """测试基于规则的对话决策"""
     print("\n" + "="*60)
-    print("测试1: 追问上下文 (FollowUpContext)")
+    print("测试1: 基于规则的对话决策")
     print("="*60)
     
-    context = FollowUpContext(
-        original_question="Redis缓存雪崩如何解决？",
-        follow_up_count=0
-    )
+    # 测试用例1: 高分回答应该进入下一题
+    scoring_result_high = {
+        'content_score': 88,
+        'expression_score': 85,
+        'four_dimensions': {
+            'technical_correctness': {'score': 90},
+            'knowledge_depth': {'score': 85},
+            'logical_rigor': {'score': 88},
+            'position_match': {'score': 87}
+        }
+    }
     
-    # 模拟添加多次回答
-    context.add_answer(
-        answer="可以使用缓存预热和设置过期时间分散",
-        content_score=65,
-        tech_concepts=["Redis", "缓存预热"],
-        knowledge_gaps=["未提及熔断降级方案"]
-    )
-    print(f"✓ 添加第1次回答: 分数=65, 技术点={context.previous_answers[-1]['tech_concepts']}")
+    decision1 = dialogue_manager._decide_with_rules(scoring_result_high, 0, 3)
+    print(f"✓ 高分回答(88分): 动作={decision1.action.value}, 理由={decision1.reasoning}")
+    assert decision1.action == DialogueAction.NEXT_QUESTION, "高分回答应该进入下一题"
+    assert decision1.should_stop_follow_up == True, "应该停止追问"
     
-    context.add_answer(
-        answer="还可以使用Hystrix熔断和限流",
-        content_score=78,
-        tech_concepts=["Redis", "缓存预热", "Hystrix", "熔断", "限流"],
-        knowledge_gaps=["知识缺口已补充"]
-    )
-    print(f"✓ 添加第2次回答: 分数=78, 技术点={context.previous_answers[-1]['tech_concepts']}")
+    # 测试用例2: 低分回答应该追问
+    scoring_result_low = {
+        'content_score': 45,
+        'expression_score': 50,
+        'four_dimensions': {
+            'technical_correctness': {'score': 40},
+            'knowledge_depth': {'score': 45},
+            'logical_rigor': {'score': 50},
+            'position_match': {'score': 48}
+        }
+    }
     
-    # 测试改进计算
-    improvement = context.calculate_improvement()
-    print(f"✓ 分数提升: {improvement:.1f}分")
+    decision2 = dialogue_manager._decide_with_rules(scoring_result_low, 0, 3)
+    print(f"✓ 低分回答(45分): 动作={decision2.action.value}, 理由={decision2.reasoning}")
+    assert decision2.action == DialogueAction.FOLLOW_UP, "低分回答应该追问"
     
-    # 测试新信息检测
-    has_new = context.has_new_information()
-    print(f"✓ 是否获得新信息: {has_new}")
+    # 测试用例3: 中等分数且追问次数未达上限应该深度挖掘
+    scoring_result_medium = {
+        'content_score': 65,
+        'expression_score': 68,
+        'four_dimensions': {
+            'technical_correctness': {'score': 68},
+            'knowledge_depth': {'score': 62},
+            'logical_rigor': {'score': 66},
+            'position_match': {'score': 65}
+        }
+    }
     
-    assert improvement == 13.0, f"期望提升13分，实际{improvement}"
-    assert has_new == True, "应该检测到新信息"
-    print("✅ 追问上下文测试通过")
+    decision3 = dialogue_manager._decide_with_rules(scoring_result_medium, 1, 3)
+    print(f"✓ 中等分数(65分,已追问1次): 动作={decision3.action.value}, 理由={decision3.reasoning}")
+    assert decision3.action == DialogueAction.DEEP_DIVE, "中等分数应该深度挖掘"
+    
+    # 测试用例4: 追问次数已达上限应该停止
+    decision4 = dialogue_manager._decide_with_rules(scoring_result_medium, 3, 3)
+    print(f"✓ 已达追问上限(3/3次): 动作={decision4.action.value}, 理由={decision4.reasoning}")
+    assert decision4.action == DialogueAction.NEXT_QUESTION, "追问次数达上限应该进入下一题"
+    
+    print("✅ 基于规则的对话决策测试通过")
 
 
 def test_stop_conditions():
-    """测试终止条件检查"""
+    """测试智能终止条件"""
     print("\n" + "="*60)
-    print("测试2: 终止条件检查")
+    print("测试2: 智能终止条件")
     print("="*60)
     
-    # 测试用例1: 高分终止
-    context = FollowUpContext("测试问题", follow_up_count=1)
-    context.add_answer("回答", 88, ["技术点"], [])
-    should_stop, reason = dialogue_manager._check_stop_conditions(context, 88, "详细回答", {})
-    print(f"✓ 高分终止(88分): {should_stop}, 原因: {reason}")
-    assert should_stop == True, "高分应该触发终止"
+    # 创建追问上下文
+    context = FollowUpContext(original_question="测试问题")
     
-    # 测试用例2: 追问次数上限
-    context2 = FollowUpContext("测试问题", follow_up_count=3)
-    context2.add_answer("回答", 60, [], ["缺口"])
-    should_stop2, reason2 = dialogue_manager._check_stop_conditions(context2, 60, "回答", {})
-    print(f"✓ 次数上限终止(3次): {should_stop2}, 原因: {reason2}")
-    assert should_stop2 == True, "达到最大追问次数应该终止"
+    # 测试条件1: 高分阈值
+    should_stop, reason = dialogue_manager._check_stop_conditions(context, 88, "回答内容", {}, 3)
+    print(f"✓ 高分(88分): 停止={should_stop}, 理由={reason}")
+    assert should_stop == True, "高分应该触发停止"
     
-    # 测试用例3: 回答过短
-    context3 = FollowUpContext("测试问题", follow_up_count=1)
-    context3.add_answer("回答", 60, [], ["缺口"])
-    should_stop3, reason3 = dialogue_manager._check_stop_conditions(context3, 60, "不知道", {})
-    print(f"✓ 回答过短终止: {should_stop3}, 原因: {reason3}")
-    assert should_stop3 == True, "过短回答应该触发终止"
+    # 测试条件2: 追问次数上限
+    context.follow_up_count = 3
+    should_stop, reason = dialogue_manager._check_stop_conditions(context, 70, "回答内容", {}, 3)
+    print(f"✓ 追问次数达上限(3/3): 停止={should_stop}, 理由={reason}")
+    assert should_stop == True, "追问次数达上限应该触发停止"
     
-    # 测试用例4: 疲劳信号词
-    context4 = FollowUpContext("测试问题", follow_up_count=1)
-    context4.add_answer("回答", 60, [], [])
-    should_stop4, reason4 = dialogue_manager._check_stop_conditions(context4, 60, "就这样吧，不清楚", {})
-    print(f"✓ 疲劳信号终止: {should_stop4}, 原因: {reason4}")
-    assert should_stop4 == True, "疲劳信号应该触发终止"
+    # 测试条件3: 回答过短
+    context.follow_up_count = 1
+    should_stop, reason = dialogue_manager._check_stop_conditions(context, 70, "短", {}, 3)
+    print(f"✓ 回答过短: 停止={should_stop}, 理由={reason}")
+    assert should_stop == True, "回答过短应该触发停止"
     
-    # 测试用例5: 正常继续（分数中等，回答详细，追问次数未达上限）
-    context5 = FollowUpContext("测试问题", follow_up_count=1)
-    context5.add_answer("第一次回答", 55, ["技术"], ["缺口"])  # 先添加第一次回答
-    context5.add_answer("第二次回答", 65, ["技术", "新概念"], ["缺口"])  # 第二次有新信息
-    long_answer = """这是一个比较详细的回答，包含了很多技术细节。
-    比如我们在项目中使用了Redis缓存来提高性能，使用了消息队列来处理异步任务，
-    还使用了微服务架构来实现系统解耦。这些技术选型都经过了充分的调研和验证。"""
-    should_stop5, reason5 = dialogue_manager._check_stop_conditions(context5, 65, long_answer, {})
-    print(f"✓ 正常继续: {should_stop5}, 原因: {reason5 or '无终止条件触发'}")
-    assert should_stop5 == False, "正常情况不应该终止"
+    # 测试条件4: 疲劳信号词
+    should_stop, reason = dialogue_manager._check_stop_conditions(context, 70, "我不知道", {}, 3)
+    print(f"✓ 疲劳信号('我不知道'): 停止={should_stop}, 理由={reason}")
+    assert should_stop == True, "疲劳信号应该触发停止"
     
-    print("✅ 终止条件测试通过")
+    # 测试条件5: 正常情况不停止
+    should_stop, reason = dialogue_manager._check_stop_conditions(context, 70, "这是一个正常的回答内容", {}, 3)
+    print(f"✓ 正常情况: 停止={should_stop}")
+    assert should_stop == False, "正常情况不应该停止"
+    
+    print("✅ 智能终止条件测试通过")
 
 
-def test_rule_based_decision():
-    """测试基于规则的决策"""
+def test_follow_up_context():
+    """测试追问上下文追踪"""
     print("\n" + "="*60)
-    print("测试3: 基于规则的对话决策")
+    print("测试3: 追问上下文追踪")
     print("="*60)
     
-    # 测试用例1: 低分回答 -> 追问
-    scoring_result = {'content_score': 45, 'expression_score': 50}
-    decision = dialogue_manager._decide_with_rules(scoring_result, follow_up_count=0, max_follow_up=3)
-    print(f"✓ 低分(45分): 动作={decision.action.value}, 原因={decision.reasoning}")
-    assert decision.action == DialogueAction.FOLLOW_UP, "低分应该追问"
+    context = FollowUpContext(original_question="Redis缓存穿透如何解决？")
     
-    # 测试用例2: 中等分数，追问次数少 -> 深度挖掘
-    scoring_result2 = {'content_score': 65, 'expression_score': 70}
-    decision2 = dialogue_manager._decide_with_rules(scoring_result2, follow_up_count=0, max_follow_up=3)
-    print(f"✓ 中等分数(65分): 动作={decision2.action.value}, 原因={decision2.reasoning}")
-    assert decision2.action == DialogueAction.DEEP_DIVE, "中等分数应该深度挖掘"
+    # 添加第一次回答
+    context.add_answer("可以用布隆过滤器", 65, ["Redis", "布隆过滤器"], ["未提及缓存空值"])
+    print(f"✓ 添加第1次回答: 分数=65, 技术点={context.previous_answers[-1]['tech_concepts']}")
     
-    # 测试用例3: 高分回答 -> 下一题
-    scoring_result3 = {'content_score': 85, 'expression_score': 80}
-    decision3 = dialogue_manager._decide_with_rules(scoring_result3, follow_up_count=0, max_follow_up=3)
-    print(f"✓ 高分(85分): 动作={decision3.action.value}, 原因={decision3.reasoning}")
-    assert decision3.action == DialogueAction.NEXT_QUESTION, "高分应该进入下一题"
+    # 添加第二次回答（追问后）
+    context.add_answer("可以用布隆过滤器，还可以缓存空值", 72, ["Redis", "布隆过滤器", "缓存空值"], [])
+    print(f"✓ 添加第2次回答: 分数=72, 技术点={context.previous_answers[-1]['tech_concepts']}")
     
-    # 测试用例4: 追问次数已达上限
-    scoring_result4 = {'content_score': 65, 'expression_score': 70}
-    decision4 = dialogue_manager._decide_with_rules(scoring_result4, follow_up_count=3, max_follow_up=3)
-    print(f"✓ 次数上限: 动作={decision4.action.value}, 原因={decision4.reasoning}")
-    assert decision4.action == DialogueAction.NEXT_QUESTION, "达到上限应该进入下一题"
+    # 测试分数提升计算
+    improvement = context.calculate_improvement()
+    print(f"✓ 分数提升: {improvement:.1f}分")
+    assert improvement == 7.0, "分数提升应该为7分"
     
-    print("✅ 规则决策测试通过")
+    # 测试新信息检测
+    has_new_info = context.has_new_information()
+    print(f"✓ 是否有新信息: {has_new_info}")
+    assert has_new_info == True, "应该检测到新信息"
+    
+    # 添加第三次回答（无新信息）
+    context.add_answer("可以用布隆过滤器和缓存空值", 73, ["Redis", "布隆过滤器", "缓存空值"], [])
+    has_new_info = context.has_new_information()
+    print(f"✓ 第3次回答是否有新信息: {has_new_info}")
+    
+    print("✅ 追问上下文追踪测试通过")
 
 
 def test_generate_follow_up_question():
@@ -137,93 +155,139 @@ def test_generate_follow_up_question():
     print("测试4: 追问问题生成")
     print("="*60)
     
-    question = "Redis缓存雪崩如何解决？"
-    answer = "可以使用缓存预热。"
+    question = "Redis有哪些数据类型？"
+    answer = "Redis有String和List。"
+    
     content_analysis = {
-        'knowledge_gaps': {'knowledge_gaps': ["未提及熔断降级", "未提及限流方案"]},
-        'technical_concepts': ["Redis", "缓存预热"]
+        'knowledge_gaps': {'knowledge_gaps': ['未提及Hash', '未提及Set', '未提及Sorted Set']},
+        'technical_concepts': ['Redis', 'String', 'List']
     }
     
-    # 测试默认追问生成
-    follow_up = dialogue_manager.generate_follow_up_question(
-        question=question,
-        answer=answer,
-        content_analysis=content_analysis,
-        focus_area="技术细节"
-    )
-    print(f"✓ 生成追问问题: {follow_up}")
+    # 生成追问问题
+    follow_up = dialogue_manager.generate_follow_up_question(question, answer, content_analysis)
+    print(f"✓ 生成的追问问题: {follow_up}")
+    assert isinstance(follow_up, str), "追问问题应该是字符串"
     assert len(follow_up) > 10, "追问问题应该有一定长度"
     
     # 测试不同关注领域的追问
-    follow_up2 = dialogue_manager.generate_follow_up_question(
-        question=question,
-        answer=answer,
-        content_analysis=content_analysis,
-        focus_area="实践经验"
-    )
-    print(f"✓ 实践经验追问: {follow_up2}")
+    follow_up2 = dialogue_manager.generate_follow_up_question(question, answer, content_analysis, focus_area="高级数据结构")
+    print(f"✓ 关注高级数据结构的追问: {follow_up2}")
     
-    print("✅ 追问生成测试通过")
+    print("✅ 追问问题生成测试通过")
 
 
-def test_full_decision_flow():
-    """测试完整决策流程"""
+def test_dialogue_decision_structure():
+    """测试对话决策结构完整性"""
     print("\n" + "="*60)
-    print("测试5: 完整决策流程")
+    print("测试5: 对话决策结构完整性")
     print("="*60)
     
-    question = "介绍一下Spring的IOC原理"
-    answer = """
-    Spring的IOC（控制反转）是一种设计原则，用于实现对象之间的解耦。
-    在传统开发中，对象自己负责创建依赖，而在IOC中，容器负责创建和管理对象及其依赖。
-    主要实现方式是依赖注入（DI），包括构造器注入、setter注入和字段注入。
-    """
-    
-    content_analysis = {
-        'technical_concepts': ['Spring', 'IOC', 'DI', '控制反转', '依赖注入'],
-        'knowledge_gaps': {'knowledge_gaps': ['未提及Bean生命周期'], 'severity': '中'},
-        'logical_structure': {'clarity': '良好', 'coherence': '良好', 'has_examples': False},
-        'practical_application': {'has_practical_exp': False, 'experience_level': '中级'}
-    }
-    
     scoring_result = {
-        'content_score': 72,
-        'expression_score': 75,
-        'dimension_scores': {
-            '技术基础': 75,
-            '框架应用': 70,
-            '沟通表达': 72
+        'content_score': 75,
+        'expression_score': 78,
+        'four_dimensions': {
+            'technical_correctness': {'score': 76},
+            'knowledge_depth': {'score': 74},
+            'logical_rigor': {'score': 77},
+            'position_match': {'score': 75}
         }
     }
     
-    qa_history = [{
-        'question': question,
-        'answer': answer,
-        'content_score': 72,
-        'is_follow_up': False
-    }]
+    content_analysis = {
+        'technical_concepts': ['Spring', 'IOC'],
+        'knowledge_gaps': {'knowledge_gaps': ['未提及AOP']},
+        'logical_structure': {'clarity': '良好', 'coherence': '良好', 'has_examples': False},
+        'practical_application': {'has_practical_exp': True, 'experience_level': '中级'}
+    }
     
-    # 执行决策
-    decision = dialogue_manager.decide_next_action(
-        question=question,
-        answer=answer,
-        content_analysis=content_analysis,
-        scoring_result=scoring_result,
-        qa_history=qa_history,
-        follow_up_count=0,
-        max_follow_up=3,
-        session_id=999,
-        question_idx=0
-    )
+    qa_history = []
     
-    print(f"✓ 决策动作: {decision.action.value}")
-    print(f"✓ 决策原因: {decision.reasoning}")
-    print(f"✓ 建议问题: {decision.suggested_question or '无'}")
-    print(f"✓ 关注领域: {decision.focus_area or '无'}")
+    decision = dialogue_manager._decide_with_rules(scoring_result, 0, 3)
+    
+    # 检查决策对象属性
+    assert hasattr(decision, 'action'), "决策应该有action属性"
+    assert hasattr(decision, 'reasoning'), "决策应该有reasoning属性"
+    assert hasattr(decision, 'suggested_question'), "决策应该有suggested_question属性"
+    assert hasattr(decision, 'focus_area'), "决策应该有focus_area属性"
+    assert hasattr(decision, 'should_stop_follow_up'), "决策应该有should_stop_follow_up属性"
+    
+    print(f"✓ 动作: {decision.action.value}")
+    print(f"✓ 理由: {decision.reasoning}")
+    print(f"✓ 建议问题: {decision.suggested_question}")
+    print(f"✓ 关注领域: {decision.focus_area}")
     print(f"✓ 是否停止追问: {decision.should_stop_follow_up}")
     
-    assert decision.action in [DialogueAction.FOLLOW_UP, DialogueAction.DEEP_DIVE, DialogueAction.NEXT_QUESTION]
-    print("✅ 完整决策流程测试通过")
+    # 验证action是DialogueAction枚举
+    assert isinstance(decision.action, DialogueAction), "action应该是DialogueAction枚举"
+    
+    print("✅ 对话决策结构测试通过")
+
+
+def test_dialogue_action_types():
+    """测试对话动作类型"""
+    print("\n" + "="*60)
+    print("测试6: 对话动作类型")
+    print("="*60)
+    
+    # 测试所有动作类型
+    actions = [
+        DialogueAction.FOLLOW_UP,
+        DialogueAction.NEXT_QUESTION,
+        DialogueAction.DEEP_DIVE,
+        DialogueAction.CLOSE
+    ]
+    
+    for action in actions:
+        print(f"✓ {action.name}: {action.value}")
+        assert isinstance(action.value, str), "动作值应该是字符串"
+    
+    # 测试动作值
+    assert DialogueAction.FOLLOW_UP.value == "follow_up"
+    assert DialogueAction.NEXT_QUESTION.value == "next_question"
+    assert DialogueAction.DEEP_DIVE.value == "deep_dive"
+    assert DialogueAction.CLOSE.value == "close"
+    
+    print("✅ 对话动作类型测试通过")
+
+
+def test_complex_scenario():
+    """测试复杂场景"""
+    print("\n" + "="*60)
+    print("测试7: 复杂场景测试")
+    print("="*60)
+    
+    # 场景: 第一次回答一般，追问后提升明显
+    print("\n场景: 追问效果明显的对话")
+    
+    context = FollowUpContext(original_question="Spring的IOC原理是什么？")
+    
+    # 第一次回答
+    context.add_answer("IOC是控制反转", 55, ["Spring", "IOC"], ["未解释原理", "未提及DI"])
+    decision1 = dialogue_manager._decide_with_rules({'content_score': 55}, 0, 3, context)
+    print(f"  第1次回答(55分): 决策={decision1.action.value}")
+    assert decision1.action == DialogueAction.FOLLOW_UP, "低分应该追问"
+    
+    # 追问后回答
+    context.add_answer("IOC是控制反转，通过依赖注入实现，可以解耦组件", 72, ["Spring", "IOC", "DI"], [])
+    improvement = context.calculate_improvement()
+    print(f"  第2次回答(72分): 提升={improvement:.1f}分")
+    decision2 = dialogue_manager._decide_with_rules({'content_score': 72}, 1, 3, context)
+    print(f"  决策={decision2.action.value}")
+    
+    # 场景: 多次追问无改善
+    print("\n场景: 追问无改善的对话")
+    context2 = FollowUpContext(original_question="JVM内存模型是什么？")
+    context2.add_answer("不太清楚", 30, [], ["完全不懂"])
+    context2.add_answer("就是内存的结构", 32, ["内存"], ["理解肤浅"])
+    context2.add_answer("还是不太明白", 31, ["内存"], ["理解肤浅"])
+    
+    has_new_info = context2.has_new_information()
+    print(f"  3次回答后是否有新信息: {has_new_info}")
+    
+    decision3 = dialogue_manager._decide_with_rules({'content_score': 31}, 2, 3, context2)
+    print(f"  决策={decision3.action.value}, 理由={decision3.reasoning}")
+    
+    print("✅ 复杂场景测试通过")
 
 
 def run_all_tests():
@@ -233,11 +297,13 @@ def run_all_tests():
     print("="*60)
     
     try:
-        test_follow_up_context()
-        test_stop_conditions()
         test_rule_based_decision()
+        test_stop_conditions()
+        test_follow_up_context()
         test_generate_follow_up_question()
-        test_full_decision_flow()
+        test_dialogue_decision_structure()
+        test_dialogue_action_types()
+        test_complex_scenario()
         
         print("\n" + "="*60)
         print("🎉 所有对话管理模块测试通过！")

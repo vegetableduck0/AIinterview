@@ -14,6 +14,7 @@ from test_content_analyzer import run_all_tests as run_content_tests
 from test_scoring_engine import run_all_tests as run_scoring_tests
 from test_report_generator import run_all_tests as run_report_tests
 from test_full_interview_flow import run_all_tests as run_flow_tests
+from test_rag_engine import run_all_tests as run_rag_tests
 
 
 def print_separator(title=""):
@@ -33,7 +34,8 @@ def run_all_tests():
         "内容分析模块": False,
         "评分模块": False,
         "报告生成模块": False,
-        "完整流程测试": False
+        "完整流程测试": False,
+        "RAG检索模块": False
     }
     
     try:
@@ -71,6 +73,13 @@ def run_all_tests():
     except Exception as e:
         print(f"❌ 完整流程测试出错: {e}")
     
+    try:
+        # 6. RAG检索模块测试
+        print_separator("6. RAG检索模块测试")
+        results["RAG检索模块"] = run_rag_tests()
+    except Exception as e:
+        print(f"❌ RAG检索模块测试出错: {e}")
+    
     # 打印测试总结
     print_separator("测试总结")
     
@@ -99,6 +108,7 @@ def run_single_test(module_name):
         'scoring': ('评分模块', run_scoring_tests),
         'report': ('报告生成模块', run_report_tests),
         'flow': ('完整流程测试', run_flow_tests),
+        'rag': ('RAG检索模块', run_rag_tests),
     }
     
     if module_name in test_modules:
@@ -119,7 +129,7 @@ if __name__ == "__main__":
     parser.add_argument(
         'module',
         nargs='?',
-        choices=['dialogue', 'content', 'scoring', 'report', 'flow', 'all'],
+        choices=['dialogue', 'content', 'scoring', 'report', 'flow', 'rag', 'all'],
         default='all',
         help='要运行的测试模块 (默认: all)'
     )

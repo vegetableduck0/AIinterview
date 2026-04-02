@@ -274,13 +274,141 @@ class PageRenderer:
             with cols[2]:
                 dim_scores = report.get('dimension_scores', {})
                 if dim_scores:
-                    best_dim = max(dim_scores.items(), key=lambda x: x[1])
-                    st.metric("最强维度", f"{best_dim[0]} ({best_dim[1]:.0f}分)")
+                    # 处理字典格式的维度分数
+                    processed_scores = {}
+                    for k, v in dim_scores.items():
+                        if isinstance(v, dict):
+                            processed_scores[k] = v.get('score', 0)
+                        else:
+                            processed_scores[k] = v
+                    if processed_scores:
+                        # 维度英文到中文的映射
+                        dim_name_map = {
+                            'technical_correctness': '技术正确性',
+                            'knowledge_depth': '知识深度',
+                            'logical_rigor': '逻辑严谨性',
+                            'position_match': '岗位匹配度'
+                        }
+                        best_dim = max(processed_scores.items(), key=lambda x: x[1])
+                        best_dim_name = dim_name_map.get(best_dim[0], best_dim[0])
+                        st.metric("最强维度", f"{best_dim_name} ({best_dim[1]:.0f}分)")
             with cols[3]:
                 suggestions_count = len(report.get('improvement_suggestions', []))
                 st.metric("改进建议", f"{suggestions_count}条")
         
         st.divider()
+        
+        # 四个维度分析展示
+        four_dims = report.get('four_dimensions', {})
+        if four_dims:
+            st.subheader("📊 四维度深度分析")
+            
+            dim_cols = st.columns(4)
+            
+            with dim_cols[0]:
+                correctness = four_dims.get('technical_correctness', {})
+                score = correctness.get('score', 0)
+                level = correctness.get('level', '未知')
+                st.metric("技术正确性", f"{score:.0f}分", level)
+                issues = correctness.get('issues', [])
+                if issues:
+                    st.caption(f"⚠️ {len(issues)}个问题")
+            
+            with dim_cols[1]:
+                depth = four_dims.get('knowledge_depth', {})
+                score = depth.get('score', 0)
+                level = depth.get('level', '未知')
+                st.metric("知识深度", f"{score:.0f}分", level)
+                gaps = depth.get('gaps', [])
+                if gaps:
+                    st.caption(f"📚 {len(gaps)}个深入要点")
+            
+            with dim_cols[2]:
+                logical = four_dims.get('logical_rigor', {})
+                score = logical.get('score', 0)
+                level = logical.get('level', '未知')
+                st.metric("逻辑严谨性", f"{score:.0f}分", level)
+                strengths = logical.get('strengths', [])
+                if strengths:
+                    st.caption(f"✅ {len(strengths)}个优点")
+            
+            with dim_cols[3]:
+                match = four_dims.get('position_match', {})
+                score = match.get('score', 0)
+                level = match.get('level', '未知')
+                st.metric("岗位匹配度", f"{score:.0f}分", level)
+                matched = match.get('matched', [])
+                if matched:
+                    st.caption(f"🎯 {len(matched)}项匹配")
+            
+            # 展开查看详细信息
+            with st.expander("🔍 查看四维度详细分析"):
+                detail_cols = st.columns(2)
+                
+                with detail_cols[0]:
+                    st.markdown("**技术正确性分析**")
+                    correctness = four_dims.get('technical_correctness', {})
+                    st.write(f"- 评分：{correctness.get('score', 0):.1f}分")
+                    st.write(f"- 等级：{correctness.get('level', '未知')}")
+                    # 显示LLM生成的打分原因
+                    reasoning = correctness.get('reasoning', '')
+                    if reasoning:
+                        st.info(f"💡 **打分依据**：{reasoning}")
+                    issues = correctness.get('issues', [])
+                    if issues:
+                        st.write("- 存在的问题：")
+                        for issue in issues[:3]:
+                            st.write(f"  • {issue}")
+                    else:
+                        st.write("- ✅ 技术概念使用正确")
+                    
+                    st.markdown("**知识深度分析**")
+                    depth = four_dims.get('knowledge_depth', {})
+                    st.write(f"- 评分：{depth.get('score', 0):.1f}分")
+                    st.write(f"- 等级：{depth.get('level', '未知')}")
+                    # 显示LLM生成的打分原因
+                    reasoning = depth.get('reasoning', '')
+                    if reasoning:
+                        st.info(f"💡 **打分依据**：{reasoning}")
+                    gaps = depth.get('gaps', [])
+                    if gaps:
+                        st.write("- 可深入学习的要点：")
+                        for gap in gaps[:3]:
+                            st.write(f"  • {gap}")
+                    else:
+                        st.write("- ✅ 知识掌握较全面")
+                
+                with detail_cols[1]:
+                    st.markdown("**逻辑严谨性分析**")
+                    logical = four_dims.get('logical_rigor', {})
+                    st.write(f"- 评分：{logical.get('score', 0):.1f}分")
+                    st.write(f"- 等级：{logical.get('level', '未知')}")
+                    # 显示LLM生成的打分原因
+                    reasoning = logical.get('reasoning', '')
+                    if reasoning:
+                        st.info(f"💡 **打分依据**：{reasoning}")
+                    strengths = logical.get('strengths', [])
+                    if strengths:
+                        st.write("- 逻辑优点：")
+                        for strength in strengths[:3]:
+                            st.write(f"  • {strength}")
+                    
+                    st.markdown("**岗位匹配度分析**")
+                    match = four_dims.get('position_match', {})
+                    st.write(f"- 评分：{match.get('score', 0):.1f}分")
+                    st.write(f"- 等级：{match.get('level', '未知')}")
+                    # 显示LLM生成的打分原因
+                    reasoning = match.get('reasoning', '')
+                    if reasoning:
+                        st.info(f"💡 **打分依据**：{reasoning}")
+                    matched = match.get('matched', [])
+                    missing = match.get('missing', [])
+                    if matched:
+                        st.write(f"- ✅ 符合要求：{', '.join(matched[:3])}")
+                    if missing:
+                        st.write(f"- ⚠️ 待提升：{', '.join(missing[:3])}")
+            
+            st.divider()
         
         # 问答详情（包括追问）
         qa_details = report.get('qa_details', [])
@@ -320,7 +448,20 @@ class PageRenderer:
         
         with col2:
             st.subheader("各维度得分")
-            self.chart_gen.create_radar_chart(report['dimension_scores'])
+            # 使用四个维度生成雷达图
+            four_dims = report.get('four_dimensions', {})
+            radar_data = {
+                '技术正确性': four_dims.get('technical_correctness', {}).get('score', 0),
+                '知识深度': four_dims.get('knowledge_depth', {}).get('score', 0),
+                '逻辑严谨性': four_dims.get('logical_rigor', {}).get('score', 0),
+                '岗位匹配度': four_dims.get('position_match', {}).get('score', 0)
+            }
+            # 过滤掉0分的维度
+            radar_data = {k: v for k, v in radar_data.items() if v > 0}
+            if radar_data:
+                self.chart_gen.create_radar_chart(radar_data)
+            else:
+                st.info("暂无维度数据")
         
         with col3:
             st.subheader("答题概况")

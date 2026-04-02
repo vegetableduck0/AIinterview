@@ -221,14 +221,25 @@ class LLMDialogueManager:
         # 如果使用LLM且可用，让LLM自由决策
         if self.use_llm and is_llm_available():
             try:
-                return self._decide_with_llm(
-                    question, answer, content_analysis, 
+                decision = self._decide_with_llm(
+                    question, answer, content_analysis,
                     scoring_result, qa_history, follow_up_count, max_follow_up,
                     context
                 )
+                # 强制检查：如果追问次数已达上限，必须停止
+                if follow_up_count >= max_follow_up and decision.action in [DialogueAction.FOLLOW_UP, DialogueAction.DEEP_DIVE]:
+                    print(f"强制停止追问：已达最大追问次数 {follow_up_count}/{max_follow_up}")
+                    return DialogueDecision(
+                        action=DialogueAction.NEXT_QUESTION,
+                        reasoning=f"追问次数已达上限({max_follow_up}次)，进入下一题",
+                        suggested_question=None,
+                        focus_area=None,
+                        should_stop_follow_up=True
+                    )
+                return decision
             except Exception as e:
                 print(f"LLM对话决策失败: {e}")
-        
+
         # 回退到基于规则的决策
         return self._decide_with_rules(scoring_result, follow_up_count, max_follow_up, context)
     
@@ -287,24 +298,29 @@ class LLMDialogueManager:
 {history_text}
 {follow_up_effect}
 
-【智能终止条件】（满足任一条件应停止追问）
+【当前追问状态】
+- 已追问次数：{follow_up_count}次
+- 最大允许追问：{max_follow_up}次
+- 剩余可追问次数：{max(0, max_follow_up - follow_up_count)}次
+
+【智能终止条件】（满足任一条件必须停止追问）
 1. 回答质量优秀（≥85分）
 2. 连续追问未获得新信息
 3. 追问效果不明显（分数提升<5分）
 4. 回答过短或检测到疲劳信号
-5. 追问次数已达上限（{max_follow_up}次）
+5. 追问次数已达或超过上限（{max_follow_up}次）【重要：当前已追问{follow_up_count}次】
 
 【决策规则】
 请基于以下因素判断：
 1. 回答质量：内容是否充分、准确、有深度
 2. 知识缺口：是否有明显的遗漏或错误需要澄清
 3. 追问价值：继续追问能否获得更多信息（参考追问效果分析）
-4. 终止条件：是否满足上述任一终止条件
+4. 终止条件：是否满足上述任一终止条件（特别是追问次数限制）
 
 【可选动作】
-1. follow_up - 追问（回答有遗漏、错误或需要澄清，且追问有价值，不满足终止条件）
-2. deep_dive - 深度挖掘（回答较好，可以探讨更深入的技术细节，不满足终止条件）
-3. next_question - 进入下一题（满足终止条件，或继续追问价值不大）
+1. follow_up - 追问（仅当回答有遗漏、错误或需要澄清，且追问次数未达上限时选择）
+2. deep_dive - 深度挖掘（仅当回答较好，可以探讨更深入的技术细节，且追问次数未达上限时选择）
+3. next_question - 进入下一题（满足任一终止条件时必须选择，特别是追问次数已达上限）
 
 【输出要求】
 请返回JSON格式：
