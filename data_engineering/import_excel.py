@@ -92,7 +92,7 @@ def import_questions_from_excel(excel_path: str, position_id: str):
                 continue
             
             # 映射题目类型
-            q_type = str(row.get('question_type', '技术基础题'))
+            q_type = str(row.get('question_type', '技术基础题')).strip()
             question_type = type_mapping.get(q_type, 'tech_knowledge')
             
             # 构建题目数据

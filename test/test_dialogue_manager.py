@@ -108,7 +108,7 @@ def test_stop_conditions():
     assert should_stop == True, "疲劳信号应该触发停止"
     
     # 测试条件5: 正常情况不停止
-    should_stop, reason = dialogue_manager._check_stop_conditions(context, 70, "这是一个正常的回答内容", {}, 3)
+    should_stop, reason = dialogue_manager._check_stop_conditions(context, 70, "这是一个正常的回答内容，我结合项目实践说明了具体的实现方案和调优过程。", {}, 3)
     print(f"✓ 正常情况: 停止={should_stop}")
     assert should_stop == False, "正常情况不应该停止"
     

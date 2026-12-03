@@ -11,11 +11,20 @@
 import os
 import sys
 import json
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 from shared.database import db
+from shared.config import config
 from backend.llm_client import get_llm_client, is_llm_available
+
+# 四维度默认权重（岗位配置缺失时使用）
+DEFAULT_SCORING_WEIGHTS = {
+    'technical_correctness': 0.30,
+    'knowledge_depth': 0.25,
+    'logical_rigor': 0.25,
+    'position_match': 0.20,
+}
 
 
 class ScoringEngine:
@@ -24,6 +33,38 @@ class ScoringEngine:
     def __init__(self, use_llm: bool = True):
         self.use_llm = use_llm
         self.llm_client = get_llm_client() if use_llm else None
+
+    def get_position_weights(self, position_id: Optional[str] = None) -> Dict[str, float]:
+        """
+        读取岗位配置中的 scoring_weights（config/positions.yaml）
+
+        支持 0-1 小数或 0-100 百分比，内部归一化为小数；
+        缺字段或格式非法时回退默认权重 0.30/0.25/0.25/0.20。
+        """
+        weights = dict(DEFAULT_SCORING_WEIGHTS)
+        if not position_id:
+            return weights
+
+        try:
+            position = config.get_position(position_id) or {}
+            raw_weights = position.get('scoring_weights')
+            if not isinstance(raw_weights, dict):
+                return weights
+
+            parsed = {}
+            for key, default_value in DEFAULT_SCORING_WEIGHTS.items():
+                value = raw_weights.get(key, default_value)
+                parsed[key] = float(value)
+
+            total = sum(parsed.values())
+            if total <= 0:
+                return weights
+
+            # 若配置为百分数（如 30/25/25/20），归一化为小数
+            normalized = {key: value / total for key, value in parsed.items()}
+            return normalized
+        except Exception:
+            return weights
     
     def score(self, question: str, answer: str, question_type: str,
              content_analysis: Dict, position_id: str) -> Dict[str, Any]:
@@ -154,6 +195,13 @@ class ScoringEngine:
                     formatted_dims[dim_key] = dim_value
 
             result['four_dimensions'] = formatted_dims
+
+            # 按岗位权重重算内容总分，避免LLM使用固定权重
+            weights = self.get_position_weights(position_id)
+            result['content_score'] = round(sum(
+                formatted_dims[key]['score'] * weight
+                for key, weight in weights.items()
+            ), 1)
             return result
 
         raise ValueError("无法解析LLM响应")
@@ -217,13 +265,13 @@ class ScoringEngine:
         match_score += min(len(matched) * 2, 10)
         match_score = max(0, min(100, match_score))
         
-        # 计算内容总得分（四个维度的加权平均）
-        # 权重：技术正确性 30%，知识深度 25%，逻辑严谨性 25%，岗位匹配度 20%
+        # 计算内容总得分（按岗位配置的权重加权）
+        weights = self.get_position_weights(position_id)
         content_score = (
-            correctness_score * 0.30 +
-            depth_score * 0.25 +
-            logical_score * 0.25 +
-            match_score * 0.20
+            correctness_score * weights['technical_correctness'] +
+            depth_score * weights['knowledge_depth'] +
+            logical_score * weights['logical_rigor'] +
+            match_score * weights['position_match']
         )
         
         # 表达得分（预留接口，目前基于逻辑结构）
@@ -256,11 +304,29 @@ class ScoringEngine:
             }
         }
     
-    def calculate_total_score(self, qa_history: List[Dict]) -> float:
-        """计算总分"""
+    def calculate_total_score(self, qa_history: List[Dict],
+                              position_id: Optional[str] = None) -> float:
+        """
+        计算总分：基于最终四维度得分按岗位权重加权，而非逐题简单平均。
+
+        四维度数据缺失时回退为逐题内容分的平均值。
+        """
         if not qa_history:
             return 0.0
-        
+
+        dimension_scores = self.calculate_final_dimension_scores(qa_history)
+        if dimension_scores:
+            weights = self.get_position_weights(position_id)
+            total = 0.0
+            used_weight = 0.0
+            for key, weight in weights.items():
+                score = dimension_scores.get(key, {}).get('score')
+                if isinstance(score, (int, float)):
+                    total += score * weight
+                    used_weight += weight
+            if used_weight > 0:
+                return round(total / used_weight, 1)
+
         total = sum(qa.get('content_score', 0) for qa in qa_history)
         return round(total / len(qa_history), 1)
     

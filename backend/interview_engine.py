@@ -123,10 +123,17 @@ class InterviewEngine:
         }
     
     def process_answer(self, session_id: int, answer: str,
-                      answer_type: str = 'text', follow_up_question: str = None) -> Dict[str, Any]:
+                      answer_type: str = 'text', follow_up_question: str = None,
+                      expression_features: Dict[str, Any] = None) -> Dict[str, Any]:
         """
         处理学生回答 - 核心协调方法
         流程：内容分析 -> 评分 -> 对话决策 -> 存储结果
+
+        Args:
+            expression_features: 语音/表达模块产出的表达特征，结构为
+                {'speaking_rate','pause_rate','filler_word_ratio',
+                 'clarity_score','confidence_score','expression_score','level','details'}
+                提供时覆盖评分引擎给出的 expression_score
         """
         if session_id not in self.active_sessions:
             return {'error': '会话不存在'}
@@ -153,18 +160,35 @@ class InterviewEngine:
             content_analysis=content_analysis,
             position_id=context.position_id
         )
+
+        # 表达特征存在时覆盖表达分
+        if expression_features:
+            expression_score = expression_features.get('expression_score')
+            if isinstance(expression_score, (int, float)):
+                scoring_result['expression_score'] = round(float(expression_score), 1)
         
+        # 题目元数据（用于针对性追问）
+        question_meta = {
+            'keywords': current_question.get('keywords', []) or [],
+            'scoring_points': current_question.get('scoring_points', []) or [],
+            'follow_up_clues': current_question.get('follow_up_clues', []) or [],
+            'question_type': question_type,
+        }
+
         # ========== 保存问答记录 ==========
         qa_record = {
             'question': question_text,
             'answer': answer,
             'question_type': question_type,
+            'position_id': context.position_id,
             'content_score': scoring_result['content_score'],
             'expression_score': scoring_result['expression_score'],
             'four_dimensions': scoring_result['four_dimensions'],
             'analysis': content_analysis,
             'is_follow_up': context.current_follow_up_count > 0 or follow_up_question is not None
         }
+        if expression_features:
+            qa_record['expression_features'] = expression_features
         
         # 保存到数据库
         qa_id = db.add_interview_qa(
@@ -178,18 +202,22 @@ class InterviewEngine:
         
         # 更新分数和分析结果到数据库
         if qa_id > 0:
+            analysis_result = {
+                'four_dimensions': scoring_result['four_dimensions'],
+                'technical_concepts': content_analysis.get('technical_concepts', []),
+                'knowledge_gaps': content_analysis.get('knowledge_gaps', {}),
+                'technical_correctness': content_analysis.get('technical_correctness', {}),
+                'knowledge_depth': content_analysis.get('knowledge_depth', {}),
+                'position_match': content_analysis.get('position_match', {})
+            }
+            if expression_features:
+                analysis_result['expression_features'] = expression_features
+
             db.update_qa_analysis(
                 qa_id=qa_id,
                 content_score=scoring_result['content_score'],
                 expression_score=scoring_result['expression_score'],
-                analysis_result={
-                    'four_dimensions': scoring_result['four_dimensions'],
-                    'technical_concepts': content_analysis.get('technical_concepts', []),
-                    'knowledge_gaps': content_analysis.get('knowledge_gaps', {}),
-                    'technical_correctness': content_analysis.get('technical_correctness', {}),
-                    'knowledge_depth': content_analysis.get('knowledge_depth', {}),
-                    'position_match': content_analysis.get('position_match', {})
-                }
+                analysis_result=analysis_result
             )
         
         # 更新上下文历史
@@ -203,9 +231,10 @@ class InterviewEngine:
             scoring_result=scoring_result,
             qa_history=context.qa_history,
             follow_up_count=context.current_follow_up_count,
-            max_follow_up=self.max_follow_up,  # 传递最大追问次数
+            max_follow_up=self.max_follow_up,
             session_id=session_id,
-            question_idx=context.current_question_idx
+            question_idx=context.current_question_idx,
+            question_meta=question_meta
         )
         
         # 构建返回结果
@@ -220,6 +249,8 @@ class InterviewEngine:
             'should_follow_up': decision.action in [DialogueAction.FOLLOW_UP, DialogueAction.DEEP_DIVE],
             'is_complete': False
         }
+        if expression_features:
+            result['analysis']['expression_features'] = expression_features
         
         # 处理追问或下一题
         if result['should_follow_up']:
@@ -228,9 +259,12 @@ class InterviewEngine:
                 question=question_text,
                 answer=answer,
                 content_analysis=content_analysis,
-                focus_area=decision.focus_area
+                focus_area=decision.focus_area,
+                position_id=context.position_id,
+                question_meta=question_meta
             )
             result['follow_up_question'] = generated_follow_up_question
+            result['follow_up_reason'] = decision.reasoning
         else:
             context.current_question_idx += 1
             context.current_follow_up_count = 0
@@ -249,8 +283,8 @@ class InterviewEngine:
         """完成面试 - 生成报告"""
         context = self.active_sessions[session_id]
         
-        # 计算总分
-        total_score = scoring_engine.calculate_total_score(context.qa_history)
+        # 计算总分（按岗位权重对四维度最终得分加权）
+        total_score = scoring_engine.calculate_total_score(context.qa_history, context.position_id)
         
         # 计算各维度最终得分
         dimension_scores = scoring_engine.calculate_final_dimension_scores(context.qa_history)
@@ -288,7 +322,7 @@ class InterviewEngine:
             context = self.active_sessions[session_id]
             if context.state == InterviewState.COMPLETED:
                 # 重新生成报告
-                total_score = scoring_engine.calculate_total_score(context.qa_history)
+                total_score = scoring_engine.calculate_total_score(context.qa_history, context.position_id)
                 dimension_scores = scoring_engine.calculate_final_dimension_scores(context.qa_history)
                 position = db.get_position(context.position_id)
                 position_name = position['name'] if position else "技术岗位"

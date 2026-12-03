@@ -18,9 +18,17 @@ class Database:
     def get_connection(self):
         return sqlite3.connect(self.db_path)
     
+    def _ensure_column(self, cursor, table: str, column: str, ddl: str):
+        """幂等补充列：仅当列不存在时执行 ALTER TABLE"""
+        columns = [row[1] for row in cursor.execute(f'PRAGMA table_info({table})').fetchall()]
+        if column not in columns:
+            cursor.execute(f'ALTER TABLE {table} ADD COLUMN {column} {ddl}')
+            return True
+        return False
+
     def init_database(self):
-        """初始化数据库表结构"""
-        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        """初始化数据库表结构（含老库幂等迁移）"""
+        os.makedirs(os.path.dirname(self.db_path) or '.', exist_ok=True)
         
         conn = self.get_connection()
         cursor = conn.cursor()
@@ -33,6 +41,7 @@ class Database:
                 description TEXT,
                 tech_stack TEXT,
                 ability_dimensions TEXT,
+                scoring_weights TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
@@ -41,6 +50,7 @@ class Database:
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS questions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                question_id TEXT,
                 position_id TEXT NOT NULL,
                 question_type TEXT NOT NULL,
                 difficulty INTEGER NOT NULL,
@@ -106,6 +116,16 @@ class Database:
             )
         ''')
         
+        # 老库幂等迁移
+        self._ensure_column(cursor, 'positions', 'scoring_weights', 'TEXT')
+        self._ensure_column(cursor, 'questions', 'question_id', 'TEXT')
+        
+        # 业务ID唯一索引（SQLite 允许多个 NULL）
+        cursor.execute('''
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_questions_question_id
+            ON questions(question_id)
+        ''')
+        
         conn.commit()
         conn.close()
     
@@ -115,14 +135,16 @@ class Database:
         cursor = conn.cursor()
         try:
             cursor.execute('''
-                INSERT OR REPLACE INTO positions (id, name, description, tech_stack, ability_dimensions)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT OR REPLACE INTO positions 
+                (id, name, description, tech_stack, ability_dimensions, scoring_weights)
+                VALUES (?, ?, ?, ?, ?, ?)
             ''', (
                 position_data['id'],
                 position_data['name'],
                 position_data.get('description', ''),
                 json.dumps(position_data.get('tech_stack', [])),
-                json.dumps(position_data.get('ability_dimensions', []))
+                json.dumps(position_data.get('ability_dimensions', [])),
+                json.dumps(position_data.get('scoring_weights', {}))
             ))
             conn.commit()
             return True
@@ -135,7 +157,11 @@ class Database:
     def get_position(self, position_id: str) -> Optional[Dict]:
         conn = self.get_connection()
         cursor = conn.cursor()
-        cursor.execute('SELECT * FROM positions WHERE id = ?', (position_id,))
+        cursor.execute('''
+            SELECT id, name, description, tech_stack, ability_dimensions,
+                   scoring_weights, created_at
+            FROM positions WHERE id = ?
+        ''', (position_id,))
         row = cursor.fetchone()
         conn.close()
         
@@ -146,14 +172,19 @@ class Database:
                 'description': row[2],
                 'tech_stack': json.loads(row[3]) if row[3] else [],
                 'ability_dimensions': json.loads(row[4]) if row[4] else [],
-                'created_at': row[5]
+                'scoring_weights': json.loads(row[5]) if row[5] else {},
+                'created_at': row[6]
             }
         return None
     
     def get_all_positions(self) -> List[Dict]:
         conn = self.get_connection()
         cursor = conn.cursor()
-        cursor.execute('SELECT * FROM positions')
+        cursor.execute('''
+            SELECT id, name, description, tech_stack, ability_dimensions,
+                   scoring_weights, created_at
+            FROM positions
+        ''')
         rows = cursor.fetchall()
         conn.close()
         
@@ -163,29 +194,69 @@ class Database:
             'description': row[2],
             'tech_stack': json.loads(row[3]) if row[3] else [],
             'ability_dimensions': json.loads(row[4]) if row[4] else [],
-            'created_at': row[5]
+            'scoring_weights': json.loads(row[5]) if row[5] else {},
+            'created_at': row[6]
         } for row in rows]
     
     # ========== 题库相关操作 ==========
+    QUESTION_COLUMNS = (
+        'id, question_id, position_id, question_type, difficulty, content, '
+        'keywords, scoring_points, common_mistakes, follow_up_clues, '
+        'rubric, reference_answer, created_at'
+    )
+    
+    @staticmethod
+    def _loads(value, default):
+        """安全解析 JSON 字段"""
+        if not value:
+            return default
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return default
+    
+    def _question_from_row(self, row) -> Dict:
+        """按固定列顺序解析题目行，避免字段错位"""
+        return {
+            'id': row[0],
+            'question_id': row[1],
+            'position_id': row[2],
+            'question_type': row[3],
+            'difficulty': row[4],
+            'content': row[5],
+            'keywords': self._loads(row[6], []),
+            'scoring_points': self._loads(row[7], []),
+            'common_mistakes': self._loads(row[8], []),
+            'follow_up_clues': self._loads(row[9], []),
+            'rubric': self._loads(row[10], {}),
+            'reference_answer': row[11],
+            'created_at': row[12]
+        }
+    
     def add_question(self, question_data: Dict[str, Any]) -> int:
         conn = self.get_connection()
         cursor = conn.cursor()
         try:
+            question_id = question_data.get('question_id')
+            if question_id is not None:
+                question_id = str(question_id).strip() or None
+            
             cursor.execute('''
                 INSERT INTO questions 
-                (position_id, question_type, difficulty, content, keywords, 
+                (question_id, position_id, question_type, difficulty, content, keywords, 
                  scoring_points, common_mistakes, follow_up_clues, rubric, reference_answer)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
+                question_id,
                 question_data['position_id'],
                 question_data['question_type'],
                 question_data['difficulty'],
                 question_data['content'],
-                json.dumps(question_data.get('keywords', [])),
-                json.dumps(question_data.get('scoring_points', [])),
-                json.dumps(question_data.get('common_mistakes', [])),
-                json.dumps(question_data.get('follow_up_clues', [])),
-                json.dumps(question_data.get('rubric', {})),
+                json.dumps(question_data.get('keywords', []), ensure_ascii=False),
+                json.dumps(question_data.get('scoring_points', []), ensure_ascii=False),
+                json.dumps(question_data.get('common_mistakes', []), ensure_ascii=False),
+                json.dumps(question_data.get('follow_up_clues', []), ensure_ascii=False),
+                json.dumps(question_data.get('rubric', {}), ensure_ascii=False),
                 question_data.get('reference_answer', '')
             ))
             conn.commit()
@@ -197,7 +268,11 @@ class Database:
             conn.close()
     
     def question_exists(self, question_id: str) -> bool:
-        """检查题目ID是否已存在"""
+        """检查业务题目ID是否已存在"""
+        question_id = str(question_id or '').strip()
+        if not question_id:
+            return False
+        
         conn = self.get_connection()
         cursor = conn.cursor()
         try:
@@ -209,6 +284,72 @@ class Database:
         finally:
             conn.close()
     
+    def get_question_by_id(self, question_id: int) -> Optional[Dict]:
+        """按主键ID获取题目"""
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            f'SELECT {self.QUESTION_COLUMNS} FROM questions WHERE id = ?',
+            (question_id,)
+        )
+        row = cursor.fetchone()
+        conn.close()
+        return self._question_from_row(row) if row else None
+    
+    def update_question(self, question_id: int, question_data: Dict[str, Any]) -> bool:
+        """按主键ID更新题目，仅更新传入的字段"""
+        json_fields = ('keywords', 'scoring_points', 'common_mistakes',
+                       'follow_up_clues', 'rubric')
+        allowed = ('question_id', 'position_id', 'question_type', 'difficulty',
+                   'content', 'keywords', 'scoring_points', 'common_mistakes',
+                   'follow_up_clues', 'rubric', 'reference_answer')
+        
+        updates, params = [], []
+        for field in allowed:
+            if field not in question_data:
+                continue
+            value = question_data[field]
+            if field in json_fields:
+                value = json.dumps(value, ensure_ascii=False)
+            elif field == 'question_id':
+                value = str(value).strip() if value is not None else None
+                value = value or None
+            updates.append(f'{field} = ?')
+            params.append(value)
+        
+        if not updates:
+            return False
+        
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        try:
+            params.append(question_id)
+            cursor.execute(
+                f'UPDATE questions SET {", ".join(updates)} WHERE id = ?',
+                params
+            )
+            conn.commit()
+            return cursor.rowcount > 0
+        except Exception as e:
+            print(f"更新题目失败: {e}")
+            return False
+        finally:
+            conn.close()
+    
+    def delete_question(self, question_id: int) -> bool:
+        """按主键ID删除题目"""
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute('DELETE FROM questions WHERE id = ?', (question_id,))
+            conn.commit()
+            return cursor.rowcount > 0
+        except Exception as e:
+            print(f"删除题目失败: {e}")
+            return False
+        finally:
+            conn.close()
+    
     def get_questions_by_position(self, position_id: str, 
                                   question_type: Optional[str] = None,
                                   difficulty: Optional[int] = None,
@@ -216,13 +357,13 @@ class Database:
         conn = self.get_connection()
         cursor = conn.cursor()
         
-        query = 'SELECT * FROM questions WHERE position_id = ?'
+        query = f'SELECT {self.QUESTION_COLUMNS} FROM questions WHERE position_id = ?'
         params = [position_id]
         
         if question_type:
             query += ' AND question_type = ?'
             params.append(question_type)
-        if difficulty:
+        if difficulty is not None:
             query += ' AND difficulty = ?'
             params.append(difficulty)
         
@@ -233,26 +374,17 @@ class Database:
         rows = cursor.fetchall()
         conn.close()
         
-        return [{
-            'id': row[0],
-            'position_id': row[1],
-            'question_type': row[2],
-            'difficulty': row[3],
-            'content': row[4],
-            'keywords': json.loads(row[5]) if row[5] else [],
-            'scoring_points': json.loads(row[6]) if row[6] else [],
-            'common_mistakes': json.loads(row[7]) if row[7] else [],
-            'follow_up_clues': json.loads(row[8]) if row[8] else [],
-            'rubric': json.loads(row[9]) if row[9] else {},
-            'reference_answer': row[10],
-            'created_at': row[11]
-        } for row in rows]
+        return [self._question_from_row(row) for row in rows]
     
     # ========== 知识库相关操作 ==========
     def add_knowledge(self, knowledge_data: Dict[str, Any]) -> int:
         conn = self.get_connection()
         cursor = conn.cursor()
         try:
+            chunk_id = knowledge_data.get('chunk_id')
+            if chunk_id is not None:
+                chunk_id = str(chunk_id).strip() or None
+            
             cursor.execute('''
                 INSERT INTO knowledge_base 
                 (position_id, title, content, tags, category, chunk_id)
@@ -261,9 +393,9 @@ class Database:
                 knowledge_data['position_id'],
                 knowledge_data['title'],
                 knowledge_data['content'],
-                json.dumps(knowledge_data.get('tags', [])),
+                json.dumps(knowledge_data.get('tags', []), ensure_ascii=False),
                 knowledge_data.get('category', ''),
-                knowledge_data.get('chunk_id', '')
+                chunk_id
             ))
             conn.commit()
             return cursor.lastrowid
@@ -275,6 +407,10 @@ class Database:
     
     def knowledge_exists(self, chunk_id: str) -> bool:
         """检查知识块ID是否已存在"""
+        chunk_id = str(chunk_id or '').strip()
+        if not chunk_id:
+            return False
+        
         conn = self.get_connection()
         cursor = conn.cursor()
         try:

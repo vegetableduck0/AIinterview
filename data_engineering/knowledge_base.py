@@ -10,6 +10,7 @@ from typing import List, Dict, Any, Optional
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 from shared.database import db
+from data_engineering.import_excel import import_knowledge_from_excel
 
 class KnowledgeBase:
     """知识库管理 - 负责知识条目管理"""
@@ -17,6 +18,10 @@ class KnowledgeBase:
     def __init__(self):
         self._knowledge_cache = {}
         self._initialized = False
+    
+    def import_from_excel(self, excel_path: str, position_id: str) -> Dict[str, int]:
+        """从Excel导入知识库，复用 import_excel 的解析逻辑"""
+        return import_knowledge_from_excel(excel_path, position_id)
     
     def init_knowledge_base(self, position_id: Optional[str] = None):
         """初始化知识库缓存"""

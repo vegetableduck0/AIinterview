@@ -26,6 +26,11 @@ positions:
       - name: "沟通表达"
         weight: 0.15
         description: "逻辑表达、技术沟通能力"
+    scoring_weights:
+      technical_correctness: 0.35
+      knowledge_depth: 0.30
+      logical_rigor: 0.20
+      position_match: 0.15
     
   web_frontend:
     name: "Web前端开发工程师"
@@ -53,6 +58,11 @@ positions:
       - name: "沟通表达"
         weight: 0.15
         description: "逻辑表达、产品理解能力"
+    scoring_weights:
+      technical_correctness: 0.30
+      knowledge_depth: 0.20
+      logical_rigor: 0.30
+      position_match: 0.20
 
 # 题型定义
 question_types:

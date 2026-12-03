@@ -2,8 +2,8 @@
 
 本文档定义了各模块之间的接口契约，确保团队分工协作时接口一致。
 
-**版本**: 3.0  
-**最后更新**: 2026-04-02
+**版本**: 4.0
+**最后更新**: 2026-12-03
 
 ## 模块划分
 
@@ -46,21 +46,31 @@ class InterviewEngine:
         pass
     
     def process_answer(self, session_id: int, answer: str, 
-                      answer_type: str = 'text') -> Dict:
+                      answer_type: str = 'text',
+                      follow_up_question: str = None,
+                      expression_features: Dict = None) -> Dict:
         """
         处理学生回答
+
+        Args:
+            expression_features: speech 模块产出的表达特征（可选）
+                {'speaking_rate','pause_rate','filler_word_ratio',
+                 'clarity_score','confidence_score','expression_score','level','details'}
+                提供时覆盖评分引擎的 expression_score，并写入 qa_record / analysis_result
+
         Returns: {
             'should_follow_up': bool,
-            'follow_up_question': str,  # 如果需要追问
-            'next_question': dict,      # 如果进入下一题
-            'is_complete': bool,        # 是否面试结束
+            'follow_up_question': str,   # 需要追问时
+            'follow_up_reason': str,     # 追问触发依据（关键词/评分要点/深度）
+            'next_question': dict,       # 进入下一题时
+            'is_complete': bool,
             'analysis': {
                 'content_score': float,
                 'expression_score': float,
-                'four_dimensions': Dict,  # 四维度详细得分
-                'highlights': List[str],
-                'weaknesses': List[str],
-                'suggestions': List[str]
+                'four_dimensions': Dict,
+                'technical_concepts': List[str],
+                'knowledge_gaps': Dict,
+                'expression_features': Dict  # 传入时回显
             }
         }
         """
@@ -125,12 +135,28 @@ class LLMDialogueManager:
     def decide_next_action(self, question: str, answer: str,
                           content_analysis: Dict, scoring_result: Dict,
                           qa_history: List[Dict], follow_up_count: int,
-                          max_follow_up: int = 3) -> DialogueDecision:
+                          max_follow_up: int = 3,
+                          session_id: int = None, question_idx: int = None,
+                          question_meta: dict = None) -> DialogueDecision:
         """
         决定下一步动作
+
         Args:
+            question_meta: 题目元数据，支持
+                {'keywords': List[str], 'scoring_points': List[str],
+                 'follow_up_clues': List[str], 'question_type': str}
             scoring_result: 包含 four_dimensions 的评分结果
         Returns: DialogueDecision
+            action: follow_up / deep_dive / next_question
+            should_stop_follow_up: 是否终止追问（= should_stop）
+
+        追问触发依据（显式可解释）：
+        1. 关键词缺失：回答未覆盖 keywords 关键项
+        2. 评分要点覆盖不足：scoring_points 命中率低于阈值
+        3. 深度不足：knowledge_depth.depth_score 低或回答过短
+
+        终止条件（统一 _should_stop）：分数≥85 / 追问达上限 / 回答<30字 /
+        疲劳词 / 连续2次无新信息 / 分数提升<5
         """
         pass
     
@@ -255,6 +281,23 @@ class ScoringEngine:
         }
         """
         pass
+
+    def get_position_weights(self, position_id: str = None) -> Dict[str, float]:
+        """
+        读取岗位评分权重
+        来源: shared.config.config.get_position(position_id).get('scoring_weights')
+        缺失/非法时回退: {technical_correctness: 0.30, knowledge_depth: 0.25,
+                        logical_rigor: 0.25, position_match: 0.20}
+        """
+        pass
+
+    def calculate_total_score(self, qa_history: List[Dict],
+                              position_id: str = None) -> float:
+        """
+        计算总分：基于最终四维度得分按岗位权重加权（非逐题平均）
+        四维度缺失时回退为逐题 content_score 平均值
+        """
+        pass
     
     def _score_with_llm(self, question: str, answer: str, question_type: str,
                        content_analysis: Dict, position_id: str) -> Dict
@@ -294,6 +337,13 @@ class LLMReportGenerator:
             },
             'qa_summary': List[Dict],             # 问答摘要
             'qa_details': List[Dict],             # 问答详情
+            'scoring_weights': Dict[str, float],  # 本次报告使用的岗位权重
+            'expression_analysis': {              # 存在表达特征时返回
+                'score': float, 'level': str,
+                'speaking_rate': float, 'pause_rate': float,
+                'filler_word_ratio': float, 'clarity_score': float,
+                'confidence_score': float, 'comments': List[str]
+            },
             'generated_at': str,                  # 生成时间
             'report_version': str,                # 报告版本
             'data_driven': bool                   # 是否为数据驱动生成
@@ -328,7 +378,50 @@ class LLMReportGenerator:
         pass
 ```
 
-### 1.6 LLMClient - 大模型客户端
+### 1.6 RAGEngine - 检索增强引擎
+
+```python
+class RAGEngine:
+    """RAG检索引擎：向量检索优先，不可用或结果为空时降级关键词检索"""
+
+    def init_knowledge_base(self, knowledge_data: List[Dict] = None): ...
+    def search(self, query: str, position_id: str = None,
+               top_k: int = 3) -> List[Dict]: ...
+    def search_by_gaps(self, gaps: List[str], position_id: str,
+                       top_k: int = 2) -> List[Dict]: ...
+    def get_relevant_context(self, query: str, position_id: str,
+                             top_k: int = 3) -> str: ...
+    def get_learning_suggestions(self, weak_dimensions: List[str],
+                                 position_id: str, top_k: int = 2,
+                                 keywords: List[str] = None) -> List[Dict]: ...
+```
+
+检索结果统一结构：
+
+```python
+{
+    'id': str,
+    'content': str,
+    'metadata': {
+        'chunk_id': str,
+        'position_id': str,        # 英文ID：java_backend / web_frontend
+        'title': str,
+        'tags': str,
+        'learning_suggestion': str,
+        'related_question_id': str
+    },
+    'score': float                 # 向量检索为距离；关键词检索为匹配得分
+}
+```
+
+约定：
+- 中文岗位名 `Java后端开发工程师` / `Web前端开发工程师` 内部映射为英文 `position_id`
+- 元数据 `position_id` 统一写英文，`search` 的 where 过滤使用同一英文ID
+- sentence-transformers 不可用或向量结果为空时，读取
+  `data_engineering/seed_data/knowledge/*.json` 按标题/标签/正文关键词打分
+- `search_by_gaps` 内部复用 `search`，供追问与报告建议使用
+
+### 1.7 LLMClient - 大模型客户端
 
 ```python
 @dataclass
@@ -855,6 +948,13 @@ test/
 ---
 
 ## 更新日志
+
+### v4.0 (2026-12-03)
+- RAG 元数据统一使用英文 position_id，新增 `search_by_gaps`，支持关键词降级检索
+- `process_answer` 新增 `expression_features`，表达分析写入记录与报告
+- `decide_next_action` 新增 `question_meta`，追问触发依据显式化，终止条件统一
+- 评分权重改为读取岗位 `scoring_weights`，`calculate_total_score` 按权重加权
+- 报告新增 `scoring_weights` 与 `expression_analysis`
 
 ### v3.0 (2026-04-02)
 - 更新为四维度评分架构（技术正确性、知识深度、逻辑严谨性、岗位匹配度）

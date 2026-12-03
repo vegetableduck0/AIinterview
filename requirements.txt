@@ -1,5 +1,5 @@
-# 前端框架
-streamlit==1.28.0
+# 前端框架（1.39+ 支持 st.audio_input 语音录制）
+streamlit==1.42.0
 
 # 环境变量管理
 python-dotenv==1.0.0
@@ -7,6 +7,7 @@ python-dotenv==1.0.0
 # 数据处理
 pandas==2.0.3
 numpy==1.24.3
+openpyxl==3.1.5
 
 # 数据可视化
 plotly==5.17.0
@@ -24,6 +25,7 @@ sentence-transformers==2.2.2
 # 数据库（SQLite内置于Python）
 # sqlite3 无需额外安装
 
-# 语音分析（预留）
-# openai-whisper>=20231117
-# pydub>=0.25.1
+# 语音识别与表达分析
+dashscope>=1.20.0          # 通义千问 Paraformer 语音识别
+pydub==0.25.1             # 音频时长/停顿分析（mp3 需系统安装 ffmpeg）
+# openai-whisper>=20231117  # 可选：离线 ASR 兜底（体积较大，按需安装）

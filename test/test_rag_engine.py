@@ -17,7 +17,7 @@ def test_rag_initialization():
     
     try:
         # 创建新的RAG引擎实例
-        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=True)
+        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=False)
         print("✓ RAG引擎实例创建成功")
         
         # 测试初始化知识库（空数据）
@@ -69,7 +69,7 @@ def test_rag_search():
         ]
         
         # 创建测试引擎并初始化知识库
-        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=True)
+        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=False)
         engine.init_knowledge_base(test_knowledge)
         
         # 测试检索 - Java相关
@@ -129,7 +129,7 @@ def test_rag_context_retrieval():
             }
         ]
         
-        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=True)
+        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=False)
         engine.init_knowledge_base(test_knowledge)
         
         # 测试获取上下文
@@ -176,7 +176,7 @@ def test_rag_learning_suggestions():
             }
         ]
         
-        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=True)
+        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=False)
         engine.init_knowledge_base(test_knowledge)
         
         # 测试获取学习建议
@@ -216,7 +216,7 @@ def test_rag_report_enhancement():
             }
         ]
         
-        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=True)
+        engine = RAGEngine(db_path="./test/data/chroma_db_test", use_local_embedding=False)
         engine.init_knowledge_base(test_knowledge)
         
         # 模拟问答历史

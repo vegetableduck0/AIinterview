@@ -83,13 +83,13 @@ def test_rag_search():
     print("="*60)
     
     test_queries = [
-        ("Java面向对象", "Java后端开发工程师"),
-        ("Redis缓存", "Java后端开发工程师"),
-        ("React组件", "Web前端开发工程师"),
+        ("Java面向对象", "java_backend"),
+        ("Redis缓存", "java_backend"),
+        ("React组件", "web_frontend"),
     ]
     
     for query, position in test_queries:
-        print(f"\n查询: {query} (岗位: {position})")
+        print(f"\n查询: {query} (岗位ID: {position})")
         results = rag_engine.search(query, position_id=position, top_k=2)
         
         if results:

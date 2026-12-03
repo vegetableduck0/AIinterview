@@ -11,6 +11,7 @@ from typing import Dict, List, Any, Optional
 from datetime import datetime
 
 from backend.llm_client import get_llm_client, is_llm_available
+from backend.llm_scoring import scoring_engine
 from backend.rag_engine import rag_engine
 
 
@@ -47,14 +48,36 @@ class LLMReportGenerator:
         }
         
         # 尝试使用LLM生成
+        report = None
         if self.use_llm and is_llm_available():
             try:
-                return self._generate_with_llm(interview_data)
+                report = self._generate_with_llm(interview_data)
             except Exception as e:
                 print(f"LLM报告生成失败: {e}")
-        
+
         # 回退到数据驱动生成
-        return self._generate_data_driven(interview_data)
+        if report is None:
+            report = self._generate_data_driven(interview_data)
+
+        return self._enrich_report(report, qa_history, position_id)
+
+    def _enrich_report(self, report: Dict[str, Any], qa_history: List[Dict],
+                       position_id: str) -> Dict[str, Any]:
+        """统一补充岗位权重与表达分析（LLM/数据驱动两条路径共用）"""
+        report['scoring_weights'] = scoring_engine.get_position_weights(position_id)
+
+        # 保证 dimension_scores 字段始终存在（LLM/数据驱动两条路径一致）
+        if not report.get('dimension_scores'):
+            report['dimension_scores'] = {
+                k: {'score': v.get('score', 0), 'level': v.get('level', '')}
+                for k, v in (report.get('four_dimensions') or {}).items()
+            }
+
+        expression_analysis = self._build_expression_analysis(qa_history)
+        if expression_analysis:
+            report['expression_analysis'] = expression_analysis
+
+        return report
     
     def _generate_with_llm(self, interview_data: Dict) -> Dict[str, Any]:
         """使用LLM生成报告"""
@@ -200,6 +223,7 @@ class LLMReportGenerator:
         
         return {
             'total_score': total_score,
+            'dimension_scores': four_dimensions,
             'four_dimensions': four_dimensions_analysis,
             'overall_assessment': overall_assessment,
             'highlights': highlights,
@@ -406,10 +430,12 @@ class LLMReportGenerator:
                              four_dimensions: Dict,
                              position_id: str = None) -> List[Dict]:
         """
-        生成建议 - 使用四个维度
+        生成建议：优先用真实知识缺口/技术概念/薄弱维度关键词做RAG检索，
+        命中时生成带来源的建议，未命中再使用模板兜底。
         """
-        suggestions = []
-        
+        suggestions: List[Dict] = []
+        seen_ids = set()
+
         # 从 four_dimensions 中找出薄弱维度
         dim_scores = {
             '技术正确性': four_dimensions.get('technical_correctness', {}).get('score', 75),
@@ -417,46 +443,52 @@ class LLMReportGenerator:
             '逻辑严谨性': four_dimensions.get('logical_rigor', {}).get('score', 75),
             '岗位匹配度': four_dimensions.get('position_match', {}).get('score', 70)
         }
+        weak_dims = sorted(
+            [(dim, score) for dim, score in dim_scores.items() if score < 75],
+            key=lambda x: x[1]
+        )
+
+        # 真实检索 query：知识缺口 + 技术概念 + 薄弱维度关键词
+        queries = self._collect_learning_queries(qa_history, weak_dims)
+        if position_id:
+            for query, dimension in queries:
+                if len(suggestions) >= 6:
+                    break
+                try:
+                    results = rag_engine.search(query, position_id, top_k=2)
+                except Exception as e:
+                    print(f"RAG检索建议失败: {e}")
+                    results = []
+
+                for result in results:
+                    if result['id'] in seen_ids:
+                        continue
+                    seen_ids.add(result['id'])
+                    metadata = result.get('metadata', {})
+                    content = result.get('content', '')
+                    suggestions.append({
+                        'title': metadata.get('title') or f"补充学习：{query}",
+                        'dimension': dimension,
+                        'content': content[:300] + '...' if len(content) > 300 else content,
+                        'learning_suggestion': metadata.get('learning_suggestion', ''),
+                        'priority': '高',
+                        'source': 'rag',
+                        'query': query,
+                        'relevance_score': result.get('score', 0)
+                    })
+                    if len(suggestions) >= 6:
+                        break
         
-        weak_dims = [(dim, score) for dim, score in dim_scores.items() if score < 75]
-        weak_dims.sort(key=lambda x: x[1])
-        
-        # 尝试使用RAG获取个性化学习建议
-        rag_suggestions = []
-        if position_id and weak_dims:
-            try:
-                weak_dimension_names = [dim for dim, _ in weak_dims[:3]]
-                rag_suggestions = rag_engine.get_learning_suggestions(
-                    weak_dimension_names, position_id, top_k=2
-                )
-            except Exception as e:
-                print(f"RAG检索建议失败: {e}")
-        
-        # 使用RAG建议（如果有）
-        if rag_suggestions:
-            for rag_item in rag_suggestions[:5]:
-                suggestions.append({
-                    'title': f"【RAG推荐】{rag_item['title']}",
-                    'dimension': rag_item['dimension'],
-                    'content': rag_item['content'],
-                    'learning_suggestion': rag_item.get('learning_suggestion', ''),
-                    'priority': '高',
-                    'source': 'rag',
-                    'relevance_score': rag_item.get('relevance_score', 0)
-                })
-        
-        # 为每个薄弱维度生成通用建议（补充）
+        # 为薄弱维度补充模板建议（RAG未覆盖时）
+        content_map = {
+            '技术正确性': '建议：1）复习核心技术概念 2）查阅官方文档 3）做更多练习验证理解',
+            '知识深度': '建议：1）深入学习原理和源码 2）阅读技术书籍 3）做更多实践项目',
+            '逻辑严谨性': '建议：1）练习结构化表达 2）多举具体示例 3）学习技术写作',
+            '岗位匹配度': '建议：1）了解岗位技术要求 2）针对性学习缺失技能 3）做相关项目实践'
+        }
         for dim, score in weak_dims[:4]:
-            # 检查是否已有该维度的RAG建议
             existing = [s for s in suggestions if s.get('dimension') == dim]
             if not existing:
-                # 根据维度生成针对性建议
-                content_map = {
-                    '技术正确性': '建议：1）复习核心技术概念 2）查阅官方文档 3）做更多练习验证理解',
-                    '知识深度': '建议：1）深入学习原理和源码 2）阅读技术书籍 3）做更多实践项目',
-                    '逻辑严谨性': '建议：1）练习结构化表达 2）多举具体示例 3）学习技术写作',
-                    '岗位匹配度': '建议：1）了解岗位技术要求 2）针对性学习缺失技能 3）做相关项目实践'
-                }
                 suggestions.append({
                     'title': f'提升{dim}',
                     'dimension': dim,
@@ -465,7 +497,7 @@ class LLMReportGenerator:
                     'source': 'template'
                 })
         
-        # 通用建议
+        # 通用建议兜底
         if len(suggestions) < 5:
             suggestions.append({
                 'title': '建立持续学习习惯',
@@ -474,8 +506,7 @@ class LLMReportGenerator:
                 'priority': '中',
                 'source': 'template'
             })
-        
-        # 如果建议还是不够，添加更多通用建议
+
         if len(suggestions) < 5:
             suggestions.append({
                 'title': '参与开源项目实践',
@@ -484,7 +515,7 @@ class LLMReportGenerator:
                 'priority': '中',
                 'source': 'template'
             })
-        
+
         if len(suggestions) < 5:
             suggestions.append({
                 'title': '加强算法与数据结构',
@@ -495,6 +526,129 @@ class LLMReportGenerator:
             })
         
         return suggestions
+
+    def _collect_learning_queries(self, qa_history: List[Dict],
+                                  weak_dims: List[tuple]) -> List[tuple]:
+        """收集真实检索关键词，返回 [(query, dimension)]，并去重"""
+        dimension_hints = {
+            '技术正确性': ['概念', '原理', '常见错误'],
+            '知识深度': ['底层原理', '实现机制', '源码'],
+            '逻辑严谨性': ['结构化', '举例', '分析'],
+            '岗位匹配度': ['岗位技能', '项目实践', '生产环境'],
+        }
+
+        queries: List[tuple] = []
+        seen = set()
+
+        def add(query: str, dimension: str, limit: int):
+            query = str(query or '').strip()
+            if not query or query in seen or len(queries) >= limit:
+                return
+            seen.add(query)
+            queries.append((query, dimension))
+
+        # 知识缺口
+        gap_count = 0
+        for qa in qa_history:
+            gaps = qa.get('analysis', {}).get('knowledge_gaps', {}).get('knowledge_gaps', [])
+            for gap in gaps:
+                add(gap, '知识补充', 10)
+                gap_count += 1
+                if gap_count >= 6:
+                    break
+            if gap_count >= 6:
+                break
+
+        # 技术概念
+        concept_count = 0
+        for qa in qa_history:
+            concepts = qa.get('analysis', {}).get('technical_concepts', [])
+            for concept in concepts:
+                add(concept, '技术知识', 10)
+                concept_count += 1
+                if concept_count >= 6:
+                    break
+            if concept_count >= 6:
+                break
+
+        # 薄弱维度关键词
+        for dim, _ in weak_dims[:3]:
+            for keyword in dimension_hints.get(dim, []):
+                add(keyword, dim, 10)
+
+        return queries
+
+    def _build_expression_analysis(self, qa_history: List[Dict]) -> Optional[Dict[str, Any]]:
+        """汇总所有问答的表达特征；无表达数据时返回 None"""
+        features_list = [
+            qa.get('expression_features')
+            for qa in qa_history
+            if isinstance(qa.get('expression_features'), dict)
+        ]
+        if not features_list:
+            return None
+
+        def avg(key: str, digits: int = 1) -> float:
+            values = [
+                float(item[key])
+                for item in features_list
+                if isinstance(item.get(key), (int, float))
+            ]
+            return round(sum(values) / len(values), digits) if values else 0.0
+
+        score = avg('expression_score')
+        if score <= 0:
+            qa_scores = [
+                qa.get('expression_score')
+                for qa in qa_history
+                if isinstance(qa.get('expression_score'), (int, float))
+            ]
+            score = round(sum(qa_scores) / len(qa_scores), 1) if qa_scores else 0.0
+
+        speaking_rate = avg('speaking_rate')
+        pause_rate = avg('pause_rate', 3)
+        filler_word_ratio = avg('filler_word_ratio', 3)
+        clarity_score = avg('clarity_score')
+        confidence_score = avg('confidence_score')
+
+        if score >= 85:
+            level = '优秀'
+        elif score >= 75:
+            level = '良好'
+        elif score >= 60:
+            level = '一般'
+        else:
+            level = '待提升'
+
+        comments = []
+        if speaking_rate > 0:
+            if speaking_rate < 3:
+                comments.append(f"平均语速{speaking_rate}字/秒，偏慢，可适当提升节奏")
+            elif speaking_rate > 5.5:
+                comments.append(f"平均语速{speaking_rate}字/秒，偏快，注意停顿与重点强调")
+            else:
+                comments.append(f"平均语速{speaking_rate}字/秒，节奏适中")
+        if pause_rate > 0.2:
+            comments.append(f"停顿率{pause_rate}偏高，建议减少无效停顿")
+        if filler_word_ratio > 0.1:
+            comments.append(f"填充词比例{filler_word_ratio}偏高，注意减少口头禅")
+        if clarity_score and clarity_score < 70:
+            comments.append(f"清晰度{clarity_score}分，建议放慢语速并强化逻辑连接")
+        if confidence_score and confidence_score < 70:
+            comments.append(f"自信度{confidence_score}分，建议使用更肯定的表达")
+        if not comments:
+            comments.append("表达节奏整体平稳，建议保持")
+
+        return {
+            'score': score,
+            'level': level,
+            'speaking_rate': speaking_rate,
+            'pause_rate': pause_rate,
+            'filler_word_ratio': filler_word_ratio,
+            'clarity_score': clarity_score,
+            'confidence_score': confidence_score,
+            'comments': comments
+        }
     
     def _build_qa_details(self, qa_history: List[Dict]) -> List[Dict]:
         """构建问答详情（使用四个维度）"""
