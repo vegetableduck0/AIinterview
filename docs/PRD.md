@@ -133,7 +133,7 @@ Streamlit 前端 (frontend/)
 
 | 层 | 选型 | 版本/说明 |
 |----|------|-----------|
-| 前端 | Streamlit | 1.42.0（1.39+ 支持 `st.audio_input`；已统一使用 `use_container_width`） |
+| 前端 | Streamlit | 1.67.0（`st.audio_input` 语音录制；`st.bottom` 底部容器实现输入栏吸底） |
 | 数据库 | SQLite | 内置 |
 | 可视化 | Plotly / Pandas | 5.17.0 / 2.0.3 |
 | 配置 | PyYAML | 6.0.1 |
@@ -227,7 +227,7 @@ expression_analysis: {score, level, speaking_rate, pause_rate,
 |--------|------|------|
 | P1 | 吊销并更换已泄露的 `DASHSCOPE_API_KEY` | 代码侧已补 `.gitignore`，需在阿里云百炼控制台轮换，并 `git rm --cached .env` |
 | P1 | 会话状态持久化 | `InterviewEngine.active_sessions` 仍为进程内字典，刷新/多用户会丢失进行中面试；建议落库或使用 `st.session_state` 持久化 |
-| P2 | `use_container_width` 弃用 | 当前安装 Streamlit 1.67 提示该参数将于 2025-12-31 后移除；锁定 1.42 无影响，升级时建议改 `width='stretch'` |
+| P2 | `use_container_width` 弃用 | 已统一升级到 Streamlit 1.67，控制台会提示该参数弃用（不影响运行）；后续可批量改为 `width='stretch'` |
 | P2 | Embedding 首次向量化耗时 | 仅在 `scripts/init_rag_knowledge.py` 显式构建时加载模型；运行时不加载。首次构建需确保模型可下载 |
 | P2 | 文档一致性 | `README.md` 早期"80+ 题"等描述应按当前 212 题更新；`PROJECT_STRUCTURE.md` 可补充语音模块实现说明 |
 | P3 | 音频格式支持 | pydub 处理 mp3 需系统安装 ffmpeg，建议部署文档注明 |

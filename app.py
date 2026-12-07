@@ -457,7 +457,62 @@ p, li, span, label{ color:var(--text-2); }
 }
 [data-testid="stChatInput"] textarea{ font-size:13.5px; }
 [data-testid="stChatInput"] button{ color:var(--brand); }
-[data-testid="stBottom"]{ background:linear-gradient(180deg,rgba(245,246,248,0) 0%,#F5F6F8 45%); }
+
+/* 底部答题栏：文本输入 + 内嵌语音按钮 */
+[data-testid="stBottom"]{
+    background:linear-gradient(180deg,rgba(245,246,248,0) 0%,#F5F6F8 45%);
+}
+[data-testid="stBottomBlockContainer"]{ padding:10px 2.4rem 14px !important; }
+[data-testid="stScrollToBottom"]{ display:none !important; }
+.st-key-chat_dock{ padding:0; }
+.st-key-chat_dock [data-testid="stHorizontalBlock"]{ gap:.55rem; flex-wrap:nowrap !important; }
+.st-key-chat_dock [data-testid="stColumn"]:first-child{
+    flex:1 1 auto !important;
+    width:auto !important;
+    min-width:0 !important;
+}
+.st-key-chat_dock [data-testid="stColumn"]:last-child{
+    flex:0 0 66px !important;
+    width:66px !important;
+    max-width:66px !important;
+    min-width:66px !important;
+}
+/* 把录音控件收成与输入框同高的图标按钮 */
+.st-key-chat_dock [data-testid="stAudioInput"]{ background:transparent; }
+.st-key-chat_dock [data-testid="stAudioInput"] > div:nth-child(2){
+    width:66px;
+    height:66px;
+    min-height:66px;
+    padding:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:#fff;
+    border:1px solid var(--border);
+    border-radius:18px;
+    box-shadow:0 10px 26px rgba(15,23,42,.07);
+    overflow:hidden;
+}
+.st-key-chat_dock [data-testid="stAudioInputActionButton"]{
+    width:100%;
+    height:100%;
+    color:var(--brand);
+}
+.st-key-chat_dock [data-testid="stAudioInputActionButton"] svg{
+    width:22px;
+    height:22px;
+}
+/* 录音完成后只保留录音按钮，隐藏回放按钮 */
+.st-key-chat_dock [data-testid="stAudioInput"] [data-testid="stAudioInputActionButton"] ~ [data-testid="stAudioInputActionButton"]{
+    display:none !important;
+}
+.st-key-chat_dock [data-testid="stAlert"]{ margin-top:.5rem; }
+.st-key-chat_dock [data-testid="stAudioInputWaveSurfer"],
+.st-key-chat_dock [data-testid="stAudioInputWaveformTimeCode"],
+.st-key-chat_dock [data-testid="stElementToolbar"]{ display:none !important; }
+/* 隐藏波形与计时文字，只保留麦克风图标 */
+.st-key-chat_dock [data-testid="stAudioInput"] > div:nth-child(2) > div:nth-child(3),
+.st-key-chat_dock [data-testid="stAudioInput"] > div:nth-child(2) > span{ display:none !important; }
 
 /* ============ 报告 ============ */
 .report-head{
@@ -583,6 +638,7 @@ p, li, span, label{ color:var(--text-2); }
     .hero{ padding:26px 22px; }
     .hero h1{ font-size:26px; }
     [data-testid="stMainBlockContainer"]{ padding:1.2rem 1.1rem 6rem; }
+    [data-testid="stBottomBlockContainer"]{ padding:10px 1.1rem 12px !important; }
 }
 </style>
 """, unsafe_allow_html=True)

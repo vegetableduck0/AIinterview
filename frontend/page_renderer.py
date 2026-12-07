@@ -271,7 +271,13 @@ class PageRenderer:
         self._render_interview_header(position_name)
         self._render_chat_stream(st.session_state.messages)
 
-        voice_result = self._render_voice_input()
+        _, right = st.columns([4, 1])
+        with right:
+            if st.button("结束面试", key="finish_interview", use_container_width=True):
+                st.session_state.interview_state = 'completed'
+                st.rerun()
+
+        voice_result, answer = self._render_answer_composer()
         if voice_result:
             self._handle_answer(
                 voice_result['text'],
@@ -280,16 +286,9 @@ class PageRenderer:
             )
             return
 
-        answer = st.chat_input("输入你的回答，或使用上方语音回答...")
         if answer:
             self._handle_answer(answer, answer_type='text')
             return
-
-        _, right = st.columns([4, 1])
-        with right:
-            if st.button("结束面试", key="finish_interview", use_container_width=True):
-                st.session_state.interview_state = 'completed'
-                st.rerun()
 
     def _render_chat_stream(self, messages):
         """渲染对话气泡流"""
@@ -324,70 +323,91 @@ class PageRenderer:
         parts.append('</div>')
         st.markdown(''.join(parts), unsafe_allow_html=True)
 
-    def _render_voice_input(self):
-        """渲染语音回答入口，识别成功后返回 {'text', 'expression'}"""
-        with st.expander("语音回答（可选）", expanded=False):
-            audio_file = None
-            audio_name = ""
-            if getattr(st, 'audio_input', None):
-                audio_file = st.audio_input("点击录音回答", key="voice_record")
-                if audio_file is not None:
-                    audio_name = getattr(audio_file, 'name', '') or 'record.wav'
-            else:
-                audio_file = st.file_uploader(
-                    "上传音频(wav/mp3)", type=['wav', 'mp3', 'm4a', 'webm'],
-                    key="voice_upload"
-                )
-                if audio_file is not None:
-                    audio_name = getattr(audio_file, 'name', '') or 'upload.wav'
+    def _render_answer_composer(self):
+        """底部答题栏：文本框 + 内嵌语音按钮，识别成功后自动提交"""
+        answer = None
+        voice_result = None
+        nonce = st.session_state.get('voice_nonce', 0)
 
-            if audio_file is None:
-                st.caption("也可以直接使用下方文本框回答。")
-                return None
-            if not st.button("识别并提交语音回答", key="voice_submit", type="primary"):
+        # 新版 Streamlit 用底部容器把输入栏固定在页面底部；旧版本退化为普通容器
+        dock = st.bottom if hasattr(st, 'bottom') else st.container(key="chat_dock")
+        with dock:
+            with st.container(key="chat_dock"):
+                input_col, mic_col = st.columns([1, 0.08], gap="small", vertical_alignment="center")
+                with input_col:
+                    answer = st.chat_input("输入回答或点击麦克风说话…", key="answer_input")
+                with mic_col:
+                    audio_file = self._render_voice_button(nonce)
+
+                # 录音完成后自动识别（提示与错误都在输入栏内展示）
+                if audio_file is not None:
+                    token = f"{nonce}-{getattr(audio_file, 'name', '')}-{getattr(audio_file, 'size', '')}"
+                    if st.session_state.get('voice_token') != token:
+                        st.session_state['voice_token'] = token
+                        # 换 key 重建录音控件，避免同一段录音被重复识别
+                        st.session_state['voice_nonce'] = nonce + 1
+                        voice_result = self._transcribe_audio(audio_file)
+
+        return voice_result, answer
+
+    def _render_voice_button(self, nonce):
+        """输入栏右侧的语音按钮（录音控件），返回录音/上传的音频文件"""
+        if getattr(st, 'audio_input', None):
+            return st.audio_input(
+                "语音回答",
+                key=f"voice_record_{nonce}",
+                label_visibility="collapsed"
+            )
+        return st.file_uploader(
+            "语音回答", type=['wav', 'mp3', 'm4a', 'webm'],
+            key=f"voice_upload_{nonce}",
+            label_visibility="collapsed"
+        )
+
+    def _transcribe_audio(self, audio_file):
+        """语音转写 + 表达特征分析，成功返回 {'text', 'expression'}"""
+        audio_name = getattr(audio_file, 'name', '') or 'record.wav'
+        suffix = os.path.splitext(audio_name)[1].lower() or '.wav'
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                tmp.write(audio_file.getvalue())
+                temp_path = tmp.name
+
+            from speech_analysis import SpeechRecognizer, ExpressionAnalyzer
+            with st.spinner("语音识别中..."):
+                asr = SpeechRecognizer().recognize_from_file(temp_path)
+
+            text = str(asr.get('text', '') or '').strip()
+            ok = asr.get('success')
+            if ok is None:
+                ok = bool(text)
+            if not ok or not text:
+                st.error("语音识别失败，请重新录音或改用文本输入。")
                 return None
 
-            suffix = os.path.splitext(audio_name)[1].lower() or '.wav'
-            temp_path = None
+            duration = asr.get('duration', 0) or 0
+            expression = {}
             try:
-                with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                    tmp.write(audio_file.getvalue())
-                    temp_path = tmp.name
-
-                from speech_analysis import SpeechRecognizer, ExpressionAnalyzer
-                with st.spinner("语音识别中..."):
-                    asr = SpeechRecognizer().recognize_from_file(temp_path)
-
-                text = str(asr.get('text', '') or '').strip()
-                ok = asr.get('success')
-                if ok is None:
-                    ok = bool(text)
-                if not ok or not text:
-                    st.error("语音识别失败，请重新录音或改用文本输入。")
-                    return None
-
-                duration = asr.get('duration', 0) or 0
+                analyzer = ExpressionAnalyzer()
+                if len(inspect.signature(analyzer.analyze).parameters) >= 3:
+                    expression = analyzer.analyze(text, duration, temp_path)
+                else:
+                    expression = analyzer.analyze(text, duration)
+            except Exception:
                 expression = {}
-                try:
-                    analyzer = ExpressionAnalyzer()
-                    if len(inspect.signature(analyzer.analyze).parameters) >= 3:
-                        expression = analyzer.analyze(text, duration, temp_path)
-                    else:
-                        expression = analyzer.analyze(text, duration)
-                except Exception:
-                    expression = {}
 
-                st.success(f"识别成功：{text[:50]}")
-                return {'text': text, 'expression': expression}
-            except Exception as exc:
-                st.error(f"语音处理失败：{exc}，请改用文本输入。")
-                return None
-            finally:
-                if temp_path and os.path.exists(temp_path):
-                    try:
-                        os.remove(temp_path)
-                    except OSError:
-                        pass
+            st.success(f"识别成功：{text[:50]}")
+            return {'text': text, 'expression': expression}
+        except Exception as exc:
+            st.error(f"语音处理失败：{exc}，请改用文本输入。")
+            return None
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
 
     def _handle_answer(self, answer, answer_type='text', expression_features=None):
         """统一处理文本/语音回答：反馈、追问、下一题、结束"""

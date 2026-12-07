@@ -1,5 +1,5 @@
-# 前端框架（1.39+ 支持 st.audio_input 语音录制）
-streamlit==1.42.0
+# 前端框架（需 1.63+ 的 st.bottom 底部容器，用于输入栏吸底）
+streamlit==1.67.0
 
 # 环境变量管理
 python-dotenv==1.0.0
